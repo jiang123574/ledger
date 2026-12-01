@@ -37,6 +37,15 @@ RSpec.describe "Accounts Comprehensive", type: :request do
       expect(response.body).to include('name="transaction[amount]"')
       expect(response.body).to include('data-amount-expression="true"')
     end
+
+    it "renders collapsible account groups in the sidebar" do
+      account
+      get "/accounts"
+
+      expect(response.body).to include('data-controller="account-group"')
+      expect(response.body).to include('data-account-group-target="body"')
+      expect(response.body).to include('data-action="click->account-group#toggle"')
+    end
   end
 
   describe "POST /accounts" do
