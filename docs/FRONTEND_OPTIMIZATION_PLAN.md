@@ -181,3 +181,17 @@
 - 因此该项无实际问题可解，改造会引入无意义的复杂度。
 
 若将来引入 `@utility` 或伪元素暗色变体，再重新评估本项。判定标准：出现 `@utility` 定义且需要伪元素暗色覆盖时。
+
+---
+
+## P1-3 审计结论（2026-12-01）
+
+**决定不做批量改造**，理由：ledger 的 URL 状态覆盖已达标，计划中假设的缺口在仓库里不存在。
+
+- 14 个控制器已使用 `URLSearchParams` / `replaceState` / hash 同步状态：account_page、account_sort、bill_statement、calendar_heatmap、category_detail、category_filter、entry_list、mobile_layout、report_tabs、settle_receivable、stats_loader、transaction_modal、view_mode、year_nav。
+- 抽查 `view_mode`、`report_tabs` 的 `connect()`：均在初始化时从 URL / hash 还原状态，刷新可保持视图。
+- 服务端没有用 session/cookie 存筛选或排序状态（唯一 session 用途是 import 的临时文件路径）。
+- 剩余 12 个"有状态但未用 URL"的控制器均为组件内部瞬时状态（select 下拉、bulk_select 勾选、chart 可见性、拖拽排序、popover 开关），这些不放 URL 是正确设计——放 URL 会污染链接语义且无分享价值。
+- query param 命名抽查一致（`view_mode`、`show_hidden`、`period_type` 等），无冲突。
+
+重新评估的触发条件：出现新的筛选/排序状态存于内存或 localStorage 而非 URL 时，按 query params → localStorage → 数据库 的顺序逐级升级。
