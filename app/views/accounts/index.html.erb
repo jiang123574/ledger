@@ -376,13 +376,10 @@
         <div class="truncate">账户</div>
         <div class="text-center">操作</div>
       </div>
-      <div class="divide-y divide-border dark:divide-border-dark" id="transactions-container" data-entry-list-target="container">
-        <% if @entries_with_balance.any? %>
-          <% @entries_with_balance.each do |e, balance| %>
-            <%= render "entry_row", entry: e, balance: balance, account_filter: params[:account_id].to_s, accounts_map: @accounts_map %>
-          <% end %>
-        <% end %>
-      </div>
+      <%= render "transactions_container",
+                 entries_with_balance: @entries_with_balance,
+                 account_filter: params[:account_id].to_s,
+                 accounts_map: @accounts_map %>
       <!-- 加载更多触发器 -->
       <div id="load-more-sentinel" class="p-4 text-center <%= @total_count > @page * @per_page ? '' : 'hidden' %>">
         <button id="load-more-btn" data-action="click->entry-list#loadMore" class="px-4 py-2 text-sm font-medium rounded-lg bg-surface dark:bg-surface-dark text-secondary dark:text-secondary-dark hover:bg-surface-hover dark:hover:bg-surface-dark-hover transition-smooth">

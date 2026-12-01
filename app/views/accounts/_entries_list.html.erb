@@ -1,0 +1,9 @@
+<%# locals: (entries_with_balance:, account_filter: "", accounts_map: nil) %>
+<%# 交易行列表：供首屏渲染与 Turbo Stream 局部刷新共用。 %>
+<% entries_with_balance.each do |entry, balance| %>
+  <%= render "accounts/entry_row",
+             entry: entry,
+             balance: balance,
+             account_filter: account_filter,
+             accounts_map: accounts_map %>
+<% end %>

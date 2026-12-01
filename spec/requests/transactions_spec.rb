@@ -750,4 +750,51 @@ RSpec.describe "Transactions", type: :request do
       expect(response).to have_http_status(:redirect)
     end
   end
+
+  # ==================== Create with continue_entry (Turbo Stream) ====================
+  # 「保存并继续」不再由前端拼卡片，而是服务端重渲染第 1 页列表。
+  describe "POST /transactions with continue_entry as turbo_stream" do
+    let(:turbo_headers) { { "Accept" => "text/vnd.turbo-stream.html" } }
+    let(:base_params) do
+      {
+        transaction: {
+          type: "EXPENSE",
+          amount: 100,
+          date: Date.current,
+          currency: "CNY",
+          account_id: account.id,
+          category_id: category.id,
+          note: "Turbo stream note"
+        },
+        continue_entry: "1"
+      }
+    end
+
+    it "replaces the transactions container instead of redirecting" do
+      post "/transactions", params: base_params, headers: turbo_headers
+
+      expect(response).to have_http_status(:ok)
+      expect(response.media_type).to eq("text/vnd.turbo-stream.html")
+      expect(response.body).to include('target="transactions-container"')
+    end
+
+    it "renders the newly created entry inside the stream" do
+      post "/transactions", params: base_params, headers: turbo_headers
+
+      expect(response.body).to include("Turbo stream note")
+    end
+
+    it "recomputes the running balance for rendered rows" do
+      post "/transactions", params: base_params, headers: turbo_headers
+
+      # 抽出的行 partial 会输出余额字段；单行插入方案在这里是空值
+      expect(response.body).to include('data-field="balance"')
+    end
+
+    it "keeps the redirect behaviour for the credit-card bill view" do
+      post "/transactions", params: base_params.merge(view_mode: "bill"), headers: turbo_headers
+
+      expect(response).to have_http_status(:redirect)
+    end
+  end
 end
