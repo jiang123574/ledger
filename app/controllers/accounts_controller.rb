@@ -74,6 +74,9 @@ class AccountsController < ApplicationController
   end
 
   def entries
+    # Turbo Stream 分支：由服务端渲染列表片段，前端不再维护第二份卡片模板
+    return render_entries_turbo_stream if request.format.turbo_stream?
+
     ev = CacheBuster.version(:entries)
 
     query_service = AccountEntriesQueryService.new(params)
@@ -407,6 +410,21 @@ class AccountsController < ApplicationController
   end
 
   private
+
+  # 「加载更多」的 Turbo Stream 响应：把下一页追加到列表末尾。
+  # 与服务端首屏共用 entries_list / entry_row partial，余额由 entries_with_balance 计算。
+  def render_entries_turbo_stream
+    data = AccountDashboardService.new(params).load_entries_section(page: params[:page])
+    render turbo_stream: turbo_stream.append(
+      "transactions-container",
+      partial: "accounts/entries_list",
+      locals: {
+        entries_with_balance: data[:entries_with_balance],
+        account_filter: params[:account_id].to_s,
+        accounts_map: data[:accounts_map]
+      }
+    )
+  end
 
   def system_accounts_sync_needed?
     required_names = [

@@ -439,5 +439,52 @@ RSpec.describe "Accounts entries API", type: :request do
         expect(response).to have_http_status(:ok)
       end
     end
+
+    # 「加载更多」改为服务端渲染片段，避免前端维护第二份卡片模板
+    context "as turbo_stream" do
+      let(:turbo_headers) { { "Accept" => "text/vnd.turbo-stream.html" } }
+
+      before do
+        15.times do |i|
+          create(:entry,
+            account: account,
+            entryable: create(:entryable_transaction, kind: 'EXPENSE'),
+            amount: -(i + 1),
+            date: Date.current,
+            name: "第 #{i} 条"
+          )
+        end
+      end
+
+      it "appends the next page to the transactions container" do
+        get "/accounts/entries", params: { page: 1, per_page: 10 }, headers: turbo_headers
+
+        expect(response).to have_http_status(:ok)
+        expect(response.media_type).to eq("text/vnd.turbo-stream.html")
+        expect(response.body).to include('action="append"')
+        expect(response.body).to include('target="transactions-container"')
+      end
+
+      it "renders rows with running balance" do
+        get "/accounts/entries", params: { page: 1, per_page: 10 }, headers: turbo_headers
+
+        expect(response.body).to include('data-entry-id=')
+        expect(response.body).to include('data-field="balance"')
+      end
+
+      it "keeps the active account filter" do
+        create(:entry,
+          account: another_account,
+          entryable: create(:entryable_transaction, kind: 'EXPENSE'),
+          amount: -7, date: Date.current, name: "另一个账户的记录"
+        )
+
+        get "/accounts/entries",
+            params: { page: 1, per_page: 10, account_id: account.id },
+            headers: turbo_headers
+
+        expect(response.body).not_to include("另一个账户的记录")
+      end
+    end
   end
 end
