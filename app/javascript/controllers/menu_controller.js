@@ -29,12 +29,10 @@ export default class extends Controller {
     this.isOpen = false
     this.boundUpdate = this.update.bind(this)
     this.addEventListeners()
-    this.startAutoUpdate()
   }
 
   disconnect() {
     this.removeEventListeners()
-    this.stopAutoUpdate()
     this.close()
   }
 
@@ -77,6 +75,7 @@ export default class extends Controller {
     this.isOpen = true
     this.contentTarget.classList.remove("hidden")
     this.buttonTarget.setAttribute("aria-expanded", "true")
+    this.startAutoUpdate()
     this.update()
     this.focusFirstElement()
   }
@@ -85,6 +84,7 @@ export default class extends Controller {
     this.isOpen = false
     this.contentTarget.classList.add("hidden")
     this.buttonTarget.setAttribute("aria-expanded", "false")
+    this.stopAutoUpdate()
   }
 
   focusFirstElement() {
