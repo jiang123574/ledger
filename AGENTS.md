@@ -145,6 +145,39 @@ initSelectorWithData({
 ```
 
 
+## 设计 Token 规范（单一数据源）
+
+> 参考 we-promise/sure 的 token 工作流，按 ledger 现状改写。sure 为 AGPLv3、ledger 为 MIT：只借鉴规范，不复制其源码。
+
+**当前真源**：`app/assets/stylesheets/tailwind.css` 的 `@theme` 块（`--color-*` / `--radius-*` / `--shadow-*` / `--animate-*`）。
+
+- 颜色、圆角、阴影、间距一律用语义 token（`bg-surface`、`text-primary`、`border-border`）。禁止在视图和组件里写 raw palette 类（`bg-gray-50`、`text-red-600`）或 hex 字面量（`style="color:#ec2222"`）。
+- 新增颜色必须成对定义亮/暗：在 `@theme` 加 `--color-xxx`，并在同文件 `.dark, [data-theme="dark"]` 覆盖块加对应值。只加亮色会导致暗色模式失效。
+- 伪元素变体（`placeholder:text-*`、`backdrop:bg-*`）的暗色必须走 CSS 变量（`var(--color-*)`）；嵌套 `@custom-variant` 覆盖不到伪元素。
+- Tailwind v4 的 `/N` alpha 修饰只对 `@theme` 声明的颜色生效，对自定义 utility（如 `bg-income-soft`）无效且会被静默丢弃。半透明用 `opacity-N` 组合：`text-inverse opacity-70`，不要写 `text-inverse/70`。
+- `tailwind.css` 存在 `@theme` 与 `:root` 两处重复定义颜色的历史遗留。不要新增第三处；新 token 只改 `@theme` + 暗色覆盖块，存量在改动到时顺手收敛。
+- 存量代码中的 raw palette 类属历史遗留，不单独开大重构 PR；新增代码必须遵守以上规范。
+
+**目标态（改造方向，非当前实现）**：
+
+- token 抽到单一 JSON 源文件（W3C DTCG 格式：`$value` / `$type` / `$description` / `$extensions`），由脚本生成 CSS token 段；生成物标注"禁止手改"，源文件与生成物同 commit。
+- 根 `$version` 遵循 semver：删/改名/改类型/去掉暗色变体 = major；新增 token = minor；纯数值微调 = patch。
+- 实施前先合并 `:root` 的重复定义，否则生成器会与之冲突。
+
+## 设计系统（DS）使用纪律
+
+- **先复用再新建**：写 alert / badge / button / card / dialog / disclosure / empty state / input / menu / select / tabs / toggle / tooltip / icon 等形状前，先查 `app/components/ds/`（当前 21 个组件），有就绝不手写。
+- **同形状不写第二遍**：一个 diff 里同一种手写形状出现两次且无现成组件，先提出抽象新组件，再写第二份。
+- **图标统一走 `DS::IconComponent`**：禁止在视图里直接调用 `lucide_icon` 或内联裸 SVG；裸 SVG 只允许出现在 DS 组件内部。
+- **用 scale token**：能用 `--radius-*`、`--shadow-*`、`text-sm`、`p-4` 就不写 `rounded-[7px]`、`shadow-[0_2px_...]` 等任意值。
+- **表格**：当前无 `DS::Table`；优先复用 `CardComponent` / `TransactionRowComponent`。若引入，列声明一次、`numeric: true` 右对齐等宽数字、长表 `sticky_header: true`。
+- **表单动作**：单一提交用 `f.submit`；取消 + 主操作用 `DS::Button` 并排（取消 `variant: :secondary`，主操作 `type: :submit`），层级靠 variant 表达而非宽度。
+- **不擅自加全局样式**：未经明确要求，不往 `tailwind.css` / `application.css` 追加样式；先用现有 utility 或 DS 组件解决。
+- **Reviewer 按严重程度分级**：
+  - 阻断（close / rewrite）：未复用 DS、重复手搓同一形状。
+  - 请求修改（request changes）：硬编码颜色/hex、绕过图标组件、破坏 scale token、缺暗色变体。
+  - 建议（nit）：可合并的重复类名、书写顺序。
+
 Behavioral guidelines to reduce common LLM coding mistakes. Merge with project-specific instructions as needed.
 
 **Tradeoff:** These guidelines bias toward caution over speed. For trivial tasks, use judgment.
