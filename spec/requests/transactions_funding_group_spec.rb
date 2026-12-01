@@ -113,3 +113,80 @@ RSpec.describe "Transactions funding group sync", type: :request do
     end
   end
 end
+
+# 编辑弹窗需要呈现「支出类别 + 支出账户 + 实际资金来源」，与新建交易一致
+RSpec.describe "Transactions funding group edit form", type: :request do
+  before { login }
+
+  let(:funding) { create(:account, name: "资金来源账户") }
+  let(:target) { create(:account, name: "目标账户") }
+  let(:category) { create(:category) }
+  let(:xhr) { { "X-Requested-With" => "XMLHttpRequest" } }
+
+  def create_funding_expense(amount: 500)
+    post "/transactions", params: {
+      transaction: {
+        type: "EXPENSE", amount: amount, date: Date.current.to_s,
+        account_id: target.id, category_id: category.id, note: "午餐"
+      },
+      funding_account_id: funding.id
+    }
+    out = Entry.where(account_id: funding.id).order(:id).last
+    income = Entry.where(transfer_id: out.transfer_id).where.not(id: out.id).first
+    expense = Entry.find_by(parent_entry_id: out.id)
+    { out: out, income: income, expense: expense }
+  end
+
+  it "shows the funding source field when editing the expense record" do
+    g = create_funding_expense
+
+    get "/transactions/#{g[:expense].id}/edit", headers: xhr
+
+    expect(response).to have_http_status(:ok)
+    expect(response.body).to include(%q{id="edit-funding-account-field"})
+    expect(response.body).to include(funding.name)
+  end
+
+  it "renders the expense form even when editing a transfer leg" do
+    g = create_funding_expense
+
+    get "/transactions/#{g[:income].id}/edit", headers: xhr
+
+    expect(response).to have_http_status(:ok)
+    expect(response.body).to include(%q{id="edit-funding-account-field"})
+    # 表单提交目标是支出记录，而不是被点击的转账腿
+    expect(response.body).to include("/transactions/#{g[:expense].id}")
+  end
+
+  it "does not show the funding field for plain transfers" do
+    other = create(:account, name: "普通转入账户")
+    post "/transactions", params: {
+      transaction: {
+        type: "TRANSFER", amount: 100, date: Date.current.to_s,
+        account_id: funding.id, target_account_id: other.id
+      }
+    }
+    leg = Entry.where(account_id: funding.id).order(:id).last
+
+    get "/transactions/#{leg.id}/edit", headers: xhr
+
+    expect(response.body).not_to include(%q{id="edit-funding-account-field"})
+  end
+
+  it "moves the transfer leg to a different funding account" do
+    g = create_funding_expense
+    new_funding = create(:account, name: "新资金来源")
+
+    patch "/transactions/#{g[:expense].id}", params: {
+      transaction: {
+        type: "EXPENSE", amount: 500, date: Date.current.to_s,
+        account_id: target.id, category_id: category.id, note: "午餐"
+      },
+      funding_account_id: new_funding.id
+    }
+
+    expect(g[:out].reload.account_id).to eq(new_funding.id)
+    expect(g[:expense].reload.account_id).to eq(target.id)
+    expect(g[:income].reload.account_id).to eq(target.id)
+  end
+end
