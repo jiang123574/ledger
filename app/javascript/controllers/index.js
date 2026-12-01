@@ -14,6 +14,7 @@ import DashboardSortableController from "controllers/dashboard_sortable_controll
 import DonutChartController from "controllers/donut_chart_controller"
 import DsDisclosureController from "controllers/ds_disclosure_controller"
 import ListFilterController from "controllers/list_filter_controller"
+import ListKeyboardNavigationController from "controllers/list_keyboard_navigation_controller"
 import LoadingButtonController from "controllers/loading_button_controller"
 import MenuController from "controllers/menu_controller"
 import MobileLayoutController from "controllers/mobile_layout_controller"
@@ -95,6 +96,7 @@ application.register("report-tabs", ReportTabsController)
 application.register("asset-trend-chart", AssetTrendChartController)
 application.register("category-comparison", CategoryComparisonController)
 application.register("filter-popover", FilterPopoverController)
+application.register("list-keyboard-navigation", ListKeyboardNavigationController)
 application.register("entry-list", EntryListController)
 application.register("bill-statement", BillStatementController)
 application.register("bar-chart", BarChartController)

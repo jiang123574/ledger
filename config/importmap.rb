@@ -33,6 +33,7 @@ pin "controllers/donut_chart_controller", to: "controllers/donut_chart_controlle
 pin "controllers/ds_disclosure_controller", to: "controllers/ds_disclosure_controller.js"
 pin "controllers/haptic_controller", to: "controllers/haptic_controller.js"
 pin "controllers/list_filter_controller", to: "controllers/list_filter_controller.js"
+pin "controllers/list_keyboard_navigation_controller", to: "controllers/list_keyboard_navigation_controller.js"
 pin "controllers/loading_button_controller", to: "controllers/loading_button_controller.js"
 pin "controllers/menu_controller", to: "controllers/menu_controller.js"
 pin "controllers/mobile_layout_controller", to: "controllers/mobile_layout_controller.js"
