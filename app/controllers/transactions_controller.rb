@@ -15,6 +15,7 @@ class TransactionsController < ApplicationController
   end
 
   def edit
+    prepare_funding_group_edit if request.xhr?
     render :edit_modal, layout: false if request.xhr?
   end
 
@@ -249,6 +250,24 @@ class TransactionsController < ApplicationController
     )
   end
 
+  # 资金来源组（转出+转入+支出）中的任意一条，编辑时统一呈现「支出表单」：
+  # 把 @entry 指向支出记录（表单也提交到它），并带出来源账户供修改。
+  # 这样用户在账户/全局视图点任意一条，看到的都是「支出类别 + 支出账户 + 实际资金来源」。
+  def prepare_funding_group_edit
+    return if @entry.parent_entry_id.blank? && @entry.transfer_id.blank?
+
+    group = funding_group_entries(@entry)
+    return if group.empty?
+
+    expense = group.find { |e| e.parent_entry_id.present? }
+    out = group.find { |e| e.transfer_id.present? && e.amount.negative? }
+    return unless expense && out
+
+    @entry = expense
+    @funding_source_account = out.account
+    @funding_group_edit = true
+  end
+
   # 找出「实际资金来源」自动生成的三条记录：转出、转入、支出。
   # 普通转账只有一对（transfer_id 相同），没有 parent_entry_id 关联，因此返回空数组。
   def funding_group_entries(entry)
@@ -285,6 +304,21 @@ class TransactionsController < ApplicationController
     category_id = attrs[:category_id]
     is_refund = attrs[:is_refund] == "1" || attrs[:is_refund] == true
     abs_amount = amount.abs
+
+    # 改了「实际资金来源」时，把转出那条改挂到新账户，并同步两条转账的描述
+    new_funding = params[:funding_account_id].presence && Account.find_by(id: params[:funding_account_id])
+    if new_funding
+      out = group.find { |e| e.transfer_id.present? && e.amount.negative? }
+      income = group.find { |e| e.transfer_id.present? && e.amount.positive? }
+      if out
+        out.account_id = new_funding.id
+        effective_note = note.presence || @entry.notes
+        desc = "自动补记资金来源 #{new_funding.name} -> #{income&.account&.name || '未知账户'}"
+        desc = "#{desc}（#{effective_note}）" if effective_note.present?
+        out.name = desc
+        income.name = desc if income
+      end
+    end
 
     Entry.transaction do
       group.each do |entry|

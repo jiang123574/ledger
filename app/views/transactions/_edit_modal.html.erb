@@ -116,6 +116,27 @@
       </div>
     </div>
 
+    <% if @funding_group_edit %>
+      <!-- 实际资金来源：自动补记转账的来源账户，允许改挂到其它账户 -->
+      <div id="edit-funding-account-field">
+        <label class="block text-sm font-medium text-secondary dark:text-secondary-dark mb-1.5">实际资金来源</label>
+        <input type="hidden" name="funding_account_id" id="edit_funding_account_id" value="<%= @funding_source_account&.id %>">
+        <div class="relative">
+          <input type="text" id="edit-funding-account-search-input"
+                 class="w-full px-3 py-1.5 text-sm rounded-lg border border-border dark:border-border-dark bg-white dark:bg-surface-dark text-primary dark:text-primary-dark focus:ring-2 focus:ring-blue-500"
+                 placeholder="搜索账户..."
+                 autocomplete="off"
+                 value="<%= @funding_source_account&.name || '' %>">
+          <svg class="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-secondary dark:text-secondary-dark pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+          </svg>
+          <div id="edit-funding-account-dropdown" class="hidden absolute z-60 w-full mt-1 bg-white dark:bg-surface-dark rounded-lg border border-border dark:border-border-dark shadow-lg max-h-60 overflow-y-auto">
+            <div id="edit-funding-account-options" class="py-1"></div>
+          </div>
+        </div>
+      </div>
+    <% end %>
+
     <!-- 4. 日期 -->
     <div>
       <label class="block text-sm font-medium text-secondary dark:text-secondary-dark mb-1.5">日期 *</label>
@@ -348,6 +369,13 @@
       searchInputId: 'edit-account-search-input-income', dropdownId: 'edit-account-dropdown-income',
       optionsId: 'edit-account-options-income',
       hiddenInputId: 'edit_account_id_income', items: allAccounts, itemClass: 'edit-account-opt-income'
+    });
+
+    // 实际资金来源（仅资金来源组渲染该字段）
+    initSelector({
+      searchInputId: 'edit-funding-account-search-input', dropdownId: 'edit-funding-account-dropdown',
+      optionsId: 'edit-funding-account-options',
+      hiddenInputId: 'edit_funding_account_id', items: allAccounts, itemClass: 'edit-funding-account-opt'
     });
   }
 
