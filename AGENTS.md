@@ -238,6 +238,17 @@ For multi-step tasks, state a brief plan:
 
 Strong success criteria let you loop independently. Weak criteria ("make it work") require constant clarification.
 
+### Review findings: test first
+
+每个 review finding 的修复都遵循「先失败测试，后修复」：
+
+1. 把 finding 转成一个会失败的测试（复现问题）。
+2. 确认测试确实失败（红）。
+3. 写代码让测试通过（绿）。
+4. 修复与该 finding 对应的测试一起提交，PR 描述中点明是先由 review 发现的。
+
+这样每个修复都可追溯到失败测试，避免回归，与原子化 PR 流程契合。严重程度分级见「设计系统（DS）使用纪律」一节。
+
 ---
 
 **These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.
