@@ -14,6 +14,9 @@ zh-CN:
         name: "名称"
     errors:
       messages:
+        # Rails 内置 key：save! / create! 校验失败时 ActiveRecord::RecordInvalid 的消息模板。
+        # 缺失时整条异常消息会退化成 "Translation missing"，丢掉具体是哪个字段出错。
+        record_invalid: "验证失败：%{errors}"
         taken: "已存在"
         blank: "不能为空"
         invalid: "格式不正确"
@@ -31,6 +34,18 @@ zh-CN:
         odd: "必须是奇数"
         even: "必须是偶数"
         required: "必须填写"
+        # 补齐 Rails 内置的其余 errors.messages key，
+        # 否则校验失败时会退化成 "Translation missing" 并吞掉具体错误。
+        wrong_length: "长度不正确（应为 %{count} 个字符）"
+        not_an_integer: "必须是整数"
+        empty: "不能为空"
+        present: "必须为空"
+        inclusion: "不在可选范围内"
+        exclusion: "已被占用"
+        model_invalid: "校验未通过：%{errors}"
+        restrict_dependent_destroy:
+          has_many: "无法删除，仍存在关联的%{record}"
+          has_one: "无法删除，仍存在关联的%{record}"
       models:
         bill_statement:
           attributes:
