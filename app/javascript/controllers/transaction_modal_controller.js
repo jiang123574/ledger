@@ -1,7 +1,7 @@
 import { Controller } from "@hotwired/stimulus"
 import { showSuccessToast, showErrorToast, showInfoToast } from "utils/toast_utils"
 import { applyAmountExpressions, INVALID_AMOUNT_MESSAGE } from "amount_expression"
-import { insertEntryToList, insertEntriesToList, insertEntryToBillContainer, removeEntryFromList, getBillStatementController } from "utils/entry_list_utils"
+import { insertEntryToBillContainer, removeEntryFromList, getBillStatementController } from "utils/entry_list_utils"
 import { createCategorySelector, createIncomeAccountSelector, createTransferSelectors, createFundingAccountSelector, forceInitTransferSelectors } from "utils/selector_factory"
 
 export default class extends Controller {
@@ -472,11 +472,16 @@ export default class extends Controller {
     continueBtn.textContent = '保存中...'
     continueBtn.disabled = true
 
-    fetch(form.action.replace(/\/$/, '') + '.json', {
+    // 非账单视图走 Turbo Stream：服务端渲染整页列表，卡片 UI 只有一份实现、余额也正确。
+    // 信用卡账单视图容器结构不同，仍走 JSON + 前端插入。
+    const billView = new URLSearchParams(window.location.search).get('view_mode') === 'bill'
+    const requestUrl = form.action.replace(/\/$/, '') + (billView ? '.json' : '')
+
+    fetch(requestUrl, {
       method: 'POST',
       headers: {
         'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]')?.content,
-        'Accept': 'application/json',
+        'Accept': billView ? 'application/json' : 'text/vnd.turbo-stream.html',
         'X-Requested-With': 'XMLHttpRequest'
       },
       body: formData
@@ -484,58 +489,52 @@ export default class extends Controller {
       .then(response => {
         if (!response.ok) {
           return response.text().then(text => {
-            try { return JSON.parse(text) }
-            catch(e) { return { success: false, error: '服务器错误' } }
+            try { return { json: JSON.parse(text) } }
+            catch(e) { return { json: { success: false, error: '服务器错误' } } }
           })
         }
-        return response.json()
+        return billView
+          ? response.json().then(data => ({ json: data }))
+          : response.text().then(html => ({ turbo: html }))
       })
-      .then(data => {
+      .then(result => {
+        if (result.turbo !== undefined) {
+          if (window.Turbo) window.Turbo.renderStreamMessage(result.turbo)
+          this.resetEntryListPagination()
+          this.resetFormInputs(form)
+          showSuccessToast('交易已创建，请继续录入')
+          return
+        }
+
+        const data = result.json
         if (data.success) {
           showSuccessToast(data.message || '交易已创建，请继续录入')
-          const amountInput = form.querySelector('input[name="transaction[amount]"]')
-          const noteInput = form.querySelector('input[name="transaction[note]"]')
-          if (amountInput) {
-            amountInput.value = ''
-            amountInput.focus()
-            amountInput.select()
-          }
-          if (noteInput) noteInput.value = ''
+          this.resetFormInputs(form)
 
-          const urlParams = new URLSearchParams(window.location.search)
-          const viewMode = urlParams.get('view_mode')
+          // 仅信用卡账单视图走到这里
+          const billController = getBillStatementController()
+          if (billController && data.entry) {
+            const entryDate = data.entry.date
+            const startDate = billController.selectedStartDate
+            const endDate = billController.selectedEndDate
 
-          if (viewMode === 'bill') {
-            const billController = getBillStatementController()
-            if (billController && data.entry) {
-              const entryDate = data.entry.date
-              const startDate = billController.selectedStartDate
-              const endDate = billController.selectedEndDate
+            if (entryDate >= startDate && entryDate <= endDate) {
+              insertEntryToBillContainer(data.entry, this.getEntryOptions())
+            } else {
+              showInfoToast('交易已创建，不在当前账单期')
+            }
+          } else if (data.entries && data.entries.length > 0) {
+            data.entries.forEach(entry => {
+              const entryDate = entry.date
+              const startDate = billController?.selectedStartDate
+              const endDate = billController?.selectedEndDate
 
-              if (entryDate >= startDate && entryDate <= endDate) {
-                insertEntryToBillContainer(data.entry, this.getEntryOptions())
+              if (billController && entryDate >= startDate && entryDate <= endDate) {
+                insertEntryToBillContainer(entry, this.getEntryOptions())
               } else {
                 showInfoToast('交易已创建，不在当前账单期')
               }
-            } else if (data.entries && data.entries.length > 0) {
-              data.entries.forEach(entry => {
-                const entryDate = entry.date
-                const startDate = billController?.selectedStartDate
-                const endDate = billController?.selectedEndDate
-
-                if (billController && entryDate >= startDate && entryDate <= endDate) {
-                  insertEntryToBillContainer(entry, this.getEntryOptions())
-                } else {
-                  showInfoToast('交易已创建，不在当前账单期')
-                }
-              })
-            }
-          } else {
-            if (data.entry) {
-              insertEntryToList(data.entry, this.getEntryOptions())
-            } else if (data.entries && data.entries.length > 0) {
-              insertEntriesToList(data.entries, this.getEntryOptions())
-            }
+            })
           }
         } else {
           showErrorToast(data.error || '保存失败')
@@ -549,6 +548,26 @@ export default class extends Controller {
         continueBtn.textContent = originalText
         continueBtn.disabled = false
       })
+  }
+
+  resetFormInputs(form) {
+    const amountInput = form.querySelector('input[name="transaction[amount]"]')
+    const noteInput = form.querySelector('input[name="transaction[note]"]')
+    if (amountInput) {
+      amountInput.value = ''
+      amountInput.focus()
+      amountInput.select()
+    }
+    if (noteInput) noteInput.value = ''
+  }
+
+  // Turbo Stream 替换后列表回到第 1 页，分页游标必须同步，
+  // 否则「加载更多」会从旧页码继续请求，跳过中间数据。
+  resetEntryListPagination() {
+    const element = document.querySelector('[data-controller~="entry-list"]')
+    if (!element || !window.Stimulus) return
+    const controller = window.Stimulus.getControllerForElementAndIdentifier(element, 'entry-list')
+    if (controller) controller.currentPage = 1
   }
 
   getEntryOptions() {

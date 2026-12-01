@@ -72,6 +72,36 @@ class AccountDashboardService
     }
   end
 
+  # 只构建交易列表区域的数据，供 Turbo Stream 局部刷新使用。
+  # 与 load_dashboard 的区别：不做系统账户同步、不查统计/分类/对手方等无关数据，
+  # 因为每次保存交易都会调用一次，应该保持轻量。
+  # @param page [Integer] 目标页，默认第 1 页（新建记录通常落在最新一页）
+  def load_entries_section(page: 1)
+    av = CacheBuster.version(:accounts)
+    ev = CacheBuster.version(:entries)
+
+    accounts = load_accounts(av)
+    accounts_map = accounts.index_by(&:id)
+
+    period_type = @params[:period_type].presence || "month"
+    period_value = @params[:period_value].presence || PeriodFilterable.default_period_value(period_type)
+
+    entries_query = build_entries_query(period_type, period_value)
+    total_count = load_entries_count(entries_query, build_count_cache_key, ev)
+
+    page = [ [ page.to_i, 1 ].max, 1000 ].min
+    per_page = [ [ @params[:per_page].to_i, 15 ].max, 200 ].min
+    entries_with_balance = load_entries_with_balance(entries_query, page, per_page, ev)
+
+    {
+      accounts_map: accounts_map,
+      entries_with_balance: entries_with_balance,
+      total_count: total_count,
+      page: page,
+      per_page: per_page
+    }
+  end
+
   # 公开的查询构建方法，供外部使用
   def self.build_entries_query(params, period_type, period_value)
     new(params).send(:build_entries_query, period_type, period_value)

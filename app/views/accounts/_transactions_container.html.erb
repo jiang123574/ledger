@@ -1,0 +1,10 @@
+<%# locals: (entries_with_balance:, account_filter: "", accounts_map: nil) %>
+<%# 交易列表容器：首屏渲染与 Turbo Stream replace 共用同一份结构。 %>
+<div class="divide-y divide-border dark:divide-border-dark" id="transactions-container" data-entry-list-target="container">
+  <% if entries_with_balance.any? %>
+    <%= render "accounts/entries_list",
+               entries_with_balance: entries_with_balance,
+               account_filter: account_filter,
+               accounts_map: accounts_map %>
+  <% end %>
+</div>

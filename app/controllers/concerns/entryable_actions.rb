@@ -47,7 +47,7 @@ module EntryableActions
           render json: response_data
         end
         format.html { redirect_to(continue_entry_redirect_url, notice: "#{message}，请继续录入") }
-        format.turbo_stream { redirect_to(continue_entry_redirect_url, notice: "#{message}，请继续录入") }
+        format.turbo_stream { render_entries_section_turbo_stream(message) }
       end
       return
     end
@@ -72,7 +72,7 @@ module EntryableActions
           render json: response_data
         end
         format.html { redirect_to(continue_entry_redirect_url, notice: "#{message}，请继续录入") }
-        format.turbo_stream { redirect_to(continue_entry_redirect_url, notice: "#{message}，请继续录入") }
+        format.turbo_stream { render_entries_section_turbo_stream(message) }
       end
       return
     end
@@ -86,6 +86,26 @@ module EntryableActions
   end
 
   # 将 Entry 转换为前端渲染所需的 JSON 数据
+  # 「保存并继续」成功后，用 Turbo Stream 重渲染第 1 页交易列表。
+  # 让卡片 UI 只有服务端 partial 一份实现，余额也由 entries_with_balance 重新计算。
+  # 信用卡账单视图（view_mode=bill）容器结构不同，沿用原来的重定向路径。
+  def render_entries_section_turbo_stream(message)
+    if params[:view_mode] == "bill"
+      redirect_to(continue_entry_redirect_url, notice: "#{message}，请继续录入")
+    else
+      data = AccountDashboardService.new(params.to_unsafe_h).load_entries_section(page: 1)
+      render turbo_stream: turbo_stream.replace(
+        "transactions-container",
+        partial: "accounts/transactions_container",
+        locals: {
+          entries_with_balance: data[:entries_with_balance],
+          account_filter: params[:account_id].to_s,
+          accounts_map: data[:accounts_map]
+        }
+      )
+    end
+  end
+
   def entry_to_render_data(entry)
     entry_type = entry.display_entry_type
     is_transfer = entry_type == "TRANSFER"
