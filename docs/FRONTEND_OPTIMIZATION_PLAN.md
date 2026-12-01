@@ -195,3 +195,15 @@
 - query param 命名抽查一致（`view_mode`、`show_hidden`、`period_type` 等），无冲突。
 
 重新评估的触发条件：出现新的筛选/排序状态存于内存或 localStorage 而非 URL 时，按 query params → localStorage → 数据库 的顺序逐级升级。
+
+---
+
+## P1-1 审计结论（2026-12-01）
+
+**决定不实现 morph 状态恢复**，理由：ledger 没有使用 Turbo morph，该问题不存在。
+
+- 全仓库搜索 `morph` / `turbo:morph` / `refresh="morph"`：无匹配（仅 `polymorphic` 模型关联，无关）。
+- ledger 的页面局部刷新走 Turbo Frame 整页替换 + `turbo:load`，ADR-003 已处理 inline script IIFE 包裹、事件重绑定（`reinitializePageScripts`）、script 重新执行。
+- sure 需要 morph 状态恢复是因为它用 Turbo 8 的 morph 渲染，morph 会复用 DOM 节点但重置 Stimulus 控制器内部状态；ledger 的替换模式会完整重建控制器，状态由 `connect()` 从 URL/DOM 还原（见 P1-3 审计）。
+
+重新评估的触发条件：项目引入 `<turbo-frame refresh="morph">`、`turbo:morph-element` 事件或 Turbo 8 morph 渲染时。
