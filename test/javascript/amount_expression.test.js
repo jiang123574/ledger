@@ -27,6 +27,11 @@ describe('evaluateAmountExpression', () => {
     expect(evaluateAmountExpression('0.1+0.2').value).toBe('0.30')
   })
 
+  it('按四舍五入处理半分金额', () => {
+    expect(evaluateAmountExpression('1.005+0').value).toBe('1.01')
+    expect(evaluateAmountExpression('2.675+0').value).toBe('2.68')
+  })
+
   it('支持全角符号与千分位', () => {
     expect(evaluateAmountExpression('１２＋３')).toEqual({ valid: true, changed: true, value: '15.00' })
     expect(evaluateAmountExpression('1,000')).toEqual({ valid: true, changed: true, value: '1000.00' })
