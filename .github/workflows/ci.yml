@@ -16,7 +16,7 @@ concurrency:
 jobs:
   lint:
     name: Lint (RuboCop)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
 
     steps:
@@ -32,7 +32,7 @@ jobs:
 
   security:
     name: Security (Brakeman + Audit)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
 
     steps:
@@ -56,7 +56,7 @@ jobs:
 
   quality:
     name: Code Quality (Flog + Reek)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
 
     steps:
@@ -75,7 +75,7 @@ jobs:
 
   test:
     name: Test (RSpec + Coverage)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     services:
@@ -160,7 +160,7 @@ jobs:
 
   assets:
     name: Assets (Precompile + Importmap)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
 
     steps:
@@ -195,7 +195,7 @@ jobs:
 
   docker:
     name: Docker Build Verify
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     if: github.event_name == 'pull_request'
 
