@@ -553,7 +553,10 @@ export default class extends Controller {
 
   getEntryOptions() {
     return {
-      onEdit: (id) => window.openEditTransactionModal?.({ params: { id } }),
+      // window.openEditTransactionModal 从未定义，可选链会静默失败，
+      // 导致新建后插入的临时卡片点编辑无反应，必须刷新后（走 ERB 的 data-action）才能编辑。
+      // 这里直接用本控制器实例，与 entry_list_controller 的处理保持一致。
+      onEdit: (id) => this.openEditTransactionModal({ params: { id } }),
       onDelete: (id, name) => {
         window.showConfirmDialog?.({
           title: "确认删除",
