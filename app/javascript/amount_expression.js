@@ -28,7 +28,11 @@ function normalize(value) {
 }
 
 function formatAmount(number) {
-  return (Math.round(number * 100) / 100).toFixed(2)
+  // 二进制浮点会让半分边界（如 1.005、2.675）落在正确值的下方，
+  // Math.round 因此错误舍入。加一个远小于半分的偏置（1e-7 元）抵消尾数误差，
+  // 按正负号取方向，保证 1.005 -> 1.01、-2.675 -> -2.68。
+  const biased = number * 100 + Math.sign(number) * 1e-5
+  return (Math.round(biased) / 100).toFixed(2)
 }
 
 // 返回 { valid, changed, value }：
