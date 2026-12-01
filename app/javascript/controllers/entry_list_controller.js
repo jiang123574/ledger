@@ -1,5 +1,4 @@
 import { Controller } from "@hotwired/stimulus"
-import { renderEntryCards, renderLoading, renderError } from "entry_card_renderer"
 import { showToast } from "utils/toast_utils"
 
 export default class extends Controller {
@@ -82,7 +81,6 @@ export default class extends Controller {
     const params = new URLSearchParams()
     params.set("page", page)
     params.set("per_page", this.perPageValue)
-    params.set("format", "json")
 
     if (this.accountIdValue) params.set("account_id", this.accountIdValue)
     if (this.periodTypeValue) params.set("period_type", this.periodTypeValue)
@@ -95,15 +93,22 @@ export default class extends Controller {
       })
     }
 
+    // 服务端返回 Turbo Stream 片段（append 到列表末尾），卡片与首屏共用同一份 partial
     fetch(`/accounts/entries?${params.toString()}`, {
-      headers: { "X-Requested-With": "XMLHttpRequest" }
+      headers: {
+        "X-Requested-With": "XMLHttpRequest",
+        "Accept": "text/vnd.turbo-stream.html"
+      }
     })
-      .then((r) => r.json())
-      .then((data) => {
-        this.appendEntries(data.entries)
+      .then((r) => r.text())
+      .then((html) => {
+        if (window.Turbo) window.Turbo.renderStreamMessage(html)
         this.currentPage = page
         this.hideLoadingIndicator()
         this.isLoading = false
+
+        // 新追加的行也要支持拖拽排序；setupDragAndDrop 内部先移除旧监听，可重复调用
+        this.setupDragAndDrop()
 
         if (page * this.perPageValue >= this.totalCountValue) {
           document.getElementById("load-more-sentinel")?.classList.add("hidden")
@@ -114,40 +119,6 @@ export default class extends Controller {
         this.hideLoadingIndicator()
         this.isLoading = false
       })
-  }
-
-  appendEntries(entries) {
-    entries.forEach((entry) => {
-      // 检查是否已存在相同 entry-id 的元素，避免重复渲染
-      const existing = this.containerTarget.querySelector(`[data-entry-id="${entry.id}"]`)
-      if (existing) return
-
-      const card = window.EntryCardRenderer.createEntryCard(entry, {
-        onEdit: (id) => {
-          const controller = this.getTransactionModalController()
-          if (controller) controller.openEditTransactionModal({ params: { id } })
-        },
-        onDelete: (id, name) => {
-          const controller = this.getTransactionModalController()
-          if (controller) controller.confirmDeleteTransaction({ params: { id, name } })
-        },
-        onQuickRefund: (id) => {
-          const controller = this.getTransactionModalController()
-          if (controller) controller.quickRefund({ params: { id } })
-        },
-        dragEnabled: !!this.accountIdValue
-      })
-
-      // 只在特定账户页面添加拖拽监听器
-      if (this.accountIdValue && this.dragEnabledValue) {
-        this.addDragHandlers(card)
-      }
-
-      this.containerTarget.appendChild(card)
-    })
-
-    // 动态加载后重新设置拖拽
-    this.setupDragAndDrop()
   }
 
   showLoadingIndicator() {
