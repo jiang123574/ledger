@@ -249,12 +249,83 @@ class TransactionsController < ApplicationController
     )
   end
 
+  # 找出「实际资金来源」自动生成的三条记录：转出、转入、支出。
+  # 普通转账只有一对（transfer_id 相同），没有 parent_entry_id 关联，因此返回空数组。
+  def funding_group_entries(entry)
+    if entry.parent_entry_id.present?
+      # 编辑的是支出记录：parent 就是资金来源的转出
+      out = Entry.find_by(id: entry.parent_entry_id)
+      return [] unless out&.transfer_id.present?
+
+      paired = Entry.where(transfer_id: out.transfer_id).where.not(id: out.id).first
+      [ out, paired, entry ].compact
+    elsif entry.transfer_id.present?
+      # 编辑的是转账记录：只有当存在挂在转出上的支出时，才算资金来源组
+      paired = Entry.where(transfer_id: entry.transfer_id).where.not(id: entry.id).first
+      return [] unless paired
+
+      out = [ entry, paired ].min_by(&:amount)
+      expenses = Entry.where(parent_entry_id: out.id).to_a
+      return [] if expenses.empty?
+
+      # 注意：out 是 paired（当编辑转入时）或 entry 本身，组里必须保留「被编辑的那条 + 配对 + 支出」
+      [ entry, paired, *expenses ].uniq
+    else
+      []
+    end
+  end
+
+  # 把编辑内容同步到资金来源组的所有记录
+  def update_funding_group(group, attrs)
+    amount = attrs[:amount].to_d
+    return if amount.zero?
+
+    date = attrs[:date].presence || @entry.date
+    note = attrs[:note]
+    category_id = attrs[:category_id]
+    is_refund = attrs[:is_refund] == "1" || attrs[:is_refund] == true
+    abs_amount = amount.abs
+
+    Entry.transaction do
+      group.each do |entry|
+        entry.date = date
+        if note.present?
+          entry.notes = note
+          # 转账记录的 name 是「自动补记资金来源 A -> B」描述，保持不变
+          entry.name = note if entry.transfer_id.blank?
+        end
+
+        if entry.transfer_id.present?
+          # 转出/转入：保持正负方向，只同步绝对值
+          entry.amount = entry.amount.negative? ? -abs_amount : abs_amount
+        else
+          # 支出记录：按是否退款决定符号
+          entry.amount = is_refund ? abs_amount : -abs_amount
+          if entry.entryable.is_a?(Entryable::Transaction)
+            entry.entryable.category_id = category_id if category_id.present?
+            entry.entryable.is_refund = is_refund if attrs.key?(:is_refund)
+            entry.entryable.save!
+          end
+        end
+
+        entry.save!
+      end
+    end
+  end
+
   def update_entry
     attrs = transaction_params
 
     # 将普通收支记录转换为转账：删除旧记录 + 创建新的转账对
     if attrs[:type]&.upcase == "TRANSFER" && @entry.transfer_id.nil?
       convert_to_transfer_entry(attrs)
+      return
+    end
+
+    # 实际资金来源会生成「转出 + 转入 + 支出」三条互相关联的记录，
+    # 它们代表同一笔钱，改任意一条都必须同步另外两条，否则金额/日期会互相矛盾。
+    if (group = funding_group_entries(@entry)).any?
+      update_funding_group(group, attrs)
       return
     end
 
