@@ -125,6 +125,11 @@ jobs:
       - name: RSpec
         run: bundle exec rspec --format progress
 
+      # Stimulus 控制器与 Turbo Stream 渲染的前端回归由 Vitest 覆盖；
+      # RSpec 不执行 JS，之前新增控制器漏 importmap pin 导致整页失效就是这么漏出去的
+      - name: JS Tests (Vitest)
+        run: npm test
+
       - name: Coverage Gate
         run: |
           COVERAGE=$(ruby -rjson -e '
