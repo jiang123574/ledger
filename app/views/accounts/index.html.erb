@@ -65,29 +65,33 @@
     </div>
 
     <!-- 账户列表 -->
-    <div id="account-list" class="hidden lg:block flex-1 overflow-y-auto" data-controller="account-sort">
+    <% collapsed_mode = cookies[:account_groups_mode] == "collapsed" %>
+    <div id="account-list" class="hidden lg:block flex-1 overflow-y-auto"
+         data-controller="account-sort account-groups"
+         data-account-groups-mode-value="<%= collapsed_mode ? 'collapsed' : 'expanded' %>">
       <% accounts_by_type = @accounts.group_by { |a| [a.type, a.type_name] }.sort_by { |(type, _), _| Account::ACCOUNT_TYPES.keys.index(type) || 999 } %>
       <% accounts_by_type.each do |(type, type_name), accounts| %>
         <% group_selected = params[:account_id].present? && accounts.any? { |a| a.id == params[:account_id].to_i } %>
+        <% group_hidden = collapsed_mode && !group_selected %>
         <div class="border-b border-border dark:border-border-dark"
-             data-controller="account-group"
-             data-account-group-key-value="<%= type %>"
-             data-account-group-selected-value="<%= group_selected %>">
+             data-account-groups-target="group"
+             data-group-key="<%= type %>"
+             data-selected="<%= group_selected %>">
           <!-- 类型标题（点击折叠/展开） -->
           <button type="button"
-                  data-action="click->account-group#toggle"
+                  data-action="click->account-groups#toggle"
                   class="w-full px-4 py-2 bg-surface-inset dark:bg-surface-dark-inset flex items-center justify-between hover:bg-surface-hover dark:hover:bg-surface-dark-hover transition-smooth">
             <span class="flex items-center gap-1.5">
-              <svg class="w-3 h-3 text-secondary dark:text-secondary-dark transition-transform duration-200" data-account-group-target="icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg class="w-3 h-3 text-secondary dark:text-secondary-dark transition-transform duration-200<%= ' -rotate-90' if group_hidden %>" data-account-groups-target="icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
               </svg>
               <span class="text-xs font-medium text-secondary dark:text-secondary-dark uppercase tracking-wide"><%= type_name || '未分类' %></span>
-              <span class="hidden w-1.5 h-1.5 rounded-full bg-blue-500" data-account-group-target="collapsedDot" title="当前选中的账户在此分组"></span>
+              <span class="hidden w-1.5 h-1.5 rounded-full bg-blue-500" data-account-groups-target="dot" title="当前选中的账户在此分组"></span>
             </span>
             <span class="text-xs text-secondary dark:text-secondary-dark"><%= format_currency(accounts.select { |a| a.include_in_total == 1 }.sum { |a| @account_balances[a.id] || 0 }) %></span>
           </button>
           <!-- 该类型的账户列表 -->
-          <div class="account-group" data-account-group-target="body" data-account-type="<%= type %>">
+          <div class="account-group<%= ' hidden' if group_hidden %>" data-account-groups-target="body" data-account-type="<%= type %>">
             <% accounts.sort_by(&:sort_order).each do |account| %>
               <div class="p-3 border-b border-border/50 dark:border-border-dark/50 hover:bg-surface-hover dark:hover:bg-surface-dark-hover group cursor-pointer account-drag-item <%= params[:account_id].to_i == account.id ? 'bg-surface-inset dark:bg-surface-dark-inset' : '' %> <%= account.hidden == 1 ? 'opacity-60' : '' %>"
                    data-account-id="<%= account.id %>"

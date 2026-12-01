@@ -42,9 +42,53 @@ RSpec.describe "Accounts Comprehensive", type: :request do
       account
       get "/accounts"
 
-      expect(response.body).to include('data-controller="account-group"')
-      expect(response.body).to include('data-account-group-target="body"')
-      expect(response.body).to include('data-action="click->account-group#toggle"')
+      expect(response.body).to include('data-controller="account-sort account-groups"')
+      expect(response.body).to include('data-account-groups-target="group"')
+      expect(response.body).to include('data-account-groups-target="body"')
+      expect(response.body).to include('data-action="click->account-groups#toggle"')
+    end
+
+    context "account group default state" do
+      let!(:cash_account) { create(:account, name: "现金账户") }
+      let!(:credit_account) { create(:account, :credit_card, name: "信用卡账户") }
+
+      it "expands every group by default" do
+        get "/accounts"
+
+        expect(response.body).to include('data-account-groups-mode-value="expanded"')
+
+        doc = Nokogiri::HTML(response.body)
+        bodies = doc.css('[data-account-groups-target="body"]')
+        expect(bodies).not_to be_empty
+        expect(bodies.map { |b| b["class"].to_s.include?("hidden") }).to all(be(false))
+      end
+
+      it "collapses other groups when the collapsed mode is enabled and an account is selected" do
+        cookies[:account_groups_mode] = "collapsed"
+        get "/accounts", params: { account_id: cash_account.id }
+
+        expect(response.body).to include('data-account-groups-mode-value="collapsed"')
+
+        doc = Nokogiri::HTML(response.body)
+        groups = doc.css('[data-account-groups-target="group"]')
+        cash_group = groups.find { |g| g["data-group-key"] == "CASH" }
+        credit_group = groups.find { |g| g["data-group-key"] == "CREDIT" }
+
+        expect(cash_group).to be_present
+        expect(credit_group).to be_present
+        expect(cash_group.at_css('[data-account-groups-target="body"]')["class"].to_s).not_to include("hidden")
+        expect(credit_group.at_css('[data-account-groups-target="body"]')["class"].to_s).to include("hidden")
+      end
+
+      it "collapses every group in collapsed mode when no account is selected" do
+        cookies[:account_groups_mode] = "collapsed"
+        get "/accounts"
+
+        doc = Nokogiri::HTML(response.body)
+        bodies = doc.css('[data-account-groups-target="body"]')
+
+        expect(bodies.map { |b| b["class"].to_s.include?("hidden") }).to all(be(true))
+      end
     end
   end
 
