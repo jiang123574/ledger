@@ -1,5 +1,4 @@
 import { Controller } from "@hotwired/stimulus"
-import { renderEntryCards, renderLoading, renderError } from "entry_card_renderer"
 import { showToast } from "utils/toast_utils"
 
 export default class extends Controller {
@@ -10,7 +9,7 @@ export default class extends Controller {
   }
 
   connect() {
-    this.onRender = this.onRender.bind(this)
+    this.onRendered = this.onRendered.bind(this)
     this.onLoading = this.onLoading.bind(this)
     this.onError = this.onError.bind(this)
 
@@ -19,14 +18,14 @@ export default class extends Controller {
     this.dragDropHandler = this.handleDrop.bind(this)
     this.dragEndHandler = this.handleDragEnd.bind(this)
 
-    this.element.addEventListener("credit-bill-entries:render", this.onRender)
+    this.element.addEventListener("credit-bill-entries:rendered", this.onRendered)
     this.element.addEventListener("credit-bill-entries:loading", this.onLoading)
     this.element.addEventListener("credit-bill-entries:error", this.onError)
     this.element.dataset.creditBillEntriesReady = "true"
   }
 
   disconnect() {
-    this.element.removeEventListener("credit-bill-entries:render", this.onRender)
+    this.element.removeEventListener("credit-bill-entries:rendered", this.onRendered)
     this.element.removeEventListener("credit-bill-entries:loading", this.onLoading)
     this.element.removeEventListener("credit-bill-entries:error", this.onError)
     delete this.element.dataset.creditBillEntriesReady
@@ -37,47 +36,22 @@ export default class extends Controller {
     }
   }
 
-  render(entries) {
-    renderEntryCards(this.containerTarget, entries, {
-      onEdit: (id) => {
-        const controller = this.getTransactionModalController()
-        if (controller) controller.openEditTransactionModal({ params: { id } })
-      },
-      onDelete: (id, name) => {
-        const controller = this.getTransactionModalController()
-        if (controller) controller.confirmDeleteTransaction({ params: { id, name } })
-      },
-      onQuickRefund: (id) => {
-        const controller = this.getTransactionModalController()
-        if (controller) controller.quickRefund({ params: { id } })
-      },
-      emptyMessage: "该期暂无交易记录",
-      dragEnabled: this.dragEnabledValue && this.accountIdValue
-    })
-
+  // 列表已由服务端渲染并通过 Turbo Stream 替换，这里只补拖拽绑定
+  onRendered() {
     if (this.dragEnabledValue && this.accountIdValue) {
       this.setupDragAndDrop()
     }
   }
 
-  showLoading() {
-    renderLoading(this.containerTarget)
-  }
-
-  showError(message = "加载失败") {
-    renderError(this.containerTarget, { errorMessage: message })
-  }
-
-  onRender(event) {
-    this.render(event.detail?.entries || [])
-  }
-
   onLoading() {
-    this.showLoading()
+    this.containerTarget.innerHTML =
+      '<div class="p-4 text-center text-sm text-secondary dark:text-secondary-dark">加载中...</div>'
   }
 
   onError(event) {
-    this.showError(event.detail?.message || "加载失败")
+    const message = event.detail?.message || "加载失败"
+    this.containerTarget.innerHTML =
+      `<div class="p-4 text-center text-sm text-red-600 dark:text-red-400">${message}</div>`
   }
 
   setupDragAndDrop() {

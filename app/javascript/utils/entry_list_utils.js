@@ -1,46 +1,6 @@
 // Entry list utilities
-// Provides functions for manipulating entry list display
-
-import { createEntryCard } from "entry_card_renderer"
-
-/**
- * Insert an entry card to the list container
- * @param {Object} entry - The entry data
- * @param {Object} options - Options including onEdit, onDelete callbacks
- * @param {string} containerId - The container element ID (default 'transactions-container')
- */
-export function insertEntryToList(entry, options = {}, containerId = 'transactions-container') {
-  const container = document.querySelector(`#${containerId}`)
-  if (!container || !entry) return
-
-  const cardFragment = createEntryCard(entry, options)
-  container.insertBefore(cardFragment, container.firstChild)
-
-  addHighlightAnimation(container, entry.id)
-}
-
-/**
- * Insert multiple entries to the list
- * @param {Array} entries - Array of entry data
- * @param {Object} options - Options including onEdit, onDelete callbacks
- * @param {string} containerId - The container element ID
- */
-export function insertEntriesToList(entries, options = {}, containerId = 'transactions-container') {
-  if (!entries || entries.length === 0) return
-
-  entries.forEach(entry => {
-    insertEntryToList(entry, options, containerId)
-  })
-}
-
-/**
- * Insert an entry to the bill entries container
- * @param {Object} entry - The entry data
- * @param {Object} options - Options including onEdit, onDelete callbacks
- */
-export function insertEntryToBillContainer(entry, options = {}) {
-  insertEntryToList(entry, options, 'bill-entries-container')
-}
+// 列表渲染已全部由服务端 partial 负责（见 accounts/_entry_row.html.erb），
+// 这里只保留与 DOM 清理/控制器查找相关的辅助函数。
 
 /**
  * Remove an entry from the list with animation
@@ -79,31 +39,6 @@ export function removeEntryFromList(id) {
       elementsToRemove.forEach(el => el.remove())
     }, 300)
   })
-}
-
-/**
- * Add highlight animation to newly added entry
- * @param {HTMLElement} container - The container element
- * @param {string} entryId - The entry ID
- * @param {number} duration - Animation duration in milliseconds (default 2000)
- */
-export function addHighlightAnimation(container, entryId, duration = 2000) {
-  const desktopRow = container.querySelector(`[data-entry-id="${entryId}"]`)
-  const mobileRow = container.querySelector(`[data-mobile-entry-id="${entryId}"]`)
-
-  if (desktopRow) {
-    desktopRow.classList.add('bg-blue-50', 'dark:bg-blue-900/20')
-    setTimeout(() => {
-      desktopRow.classList.remove('bg-blue-50', 'dark:bg-blue-900/20')
-    }, duration)
-  }
-
-  if (mobileRow) {
-    mobileRow.classList.add('bg-blue-50', 'dark:bg-blue-900/20')
-    setTimeout(() => {
-      mobileRow.classList.remove('bg-blue-50', 'dark:bg-blue-900/20')
-    }, duration)
-  }
 }
 
 /**

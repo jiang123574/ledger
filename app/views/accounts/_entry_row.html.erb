@@ -38,7 +38,7 @@
   is_refund = !is_transfer && entry.respond_to?(:refund?) && entry.refund?
 %>
 <!-- 统一响应式交易卡片 -->
-<div class="hidden lg:grid grid-cols-[2fr_3fr_2fr_2fr_2fr_2fr_6rem] gap-2 items-center py-1.5 px-3 hover:bg-surface-hover dark:hover:bg-surface-dark-hover transition-smooth cursor-move" data-entry-id="<%= entry.id %>" data-date="<%= entry.date %>" draggable="true">
+<div class="hidden lg:grid grid-cols-[2fr_3fr_2fr_2fr_2fr_2fr_6rem] gap-2 items-center py-1.5 px-3 hover:bg-surface-hover dark:hover:bg-surface-dark-hover transition-smooth cursor-move" data-entry-id="<%= entry.id %>" data-date="<%= entry.date %>" data-entry-amount-sign="<%= entry.amount.negative? ? 'out' : 'in' %>" draggable="true">
   <!-- 日期 -->
   <div class="text-xs text-secondary dark:text-secondary-dark truncate">
     <%= entry.date&.strftime("%Y-%m-%d") %>
@@ -138,7 +138,7 @@
 </div>
 
 <!-- 移动端卡片 -->
-<div class="lg:hidden flex gap-2 items-center py-2 px-3 hover:bg-surface-hover dark:hover:bg-surface-dark-hover transition-smooth" data-mobile-entry-id="<%= entry.id %>" data-date="<%= entry.date %>">
+<div class="lg:hidden flex gap-2 items-center py-2 px-3 hover:bg-surface-hover dark:hover:bg-surface-dark-hover transition-smooth" data-mobile-entry-id="<%= entry.id %>" data-date="<%= entry.date %>" data-entry-amount-sign="<%= entry.amount.negative? ? 'out' : 'in' %>">
   <!-- 日期 -->
   <div class="shrink-0 text-xs text-secondary dark:text-secondary-dark">
     <%= entry.date&.strftime("%m-%d") %>
