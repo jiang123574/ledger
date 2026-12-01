@@ -143,7 +143,7 @@ RSpec.describe "Transactions funding group edit form", type: :request do
     get "/transactions/#{g[:expense].id}/edit", headers: xhr
 
     expect(response).to have_http_status(:ok)
-    expect(response.body).to include(%q{id="edit-funding-account-field"})
+    expect(response.body).to include('id="edit-funding-account-field"')
     expect(response.body).to include(funding.name)
   end
 
@@ -153,7 +153,7 @@ RSpec.describe "Transactions funding group edit form", type: :request do
     get "/transactions/#{g[:income].id}/edit", headers: xhr
 
     expect(response).to have_http_status(:ok)
-    expect(response.body).to include(%q{id="edit-funding-account-field"})
+    expect(response.body).to include('id="edit-funding-account-field"')
     # 表单提交目标是支出记录，而不是被点击的转账腿
     expect(response.body).to include("/transactions/#{g[:expense].id}")
   end
@@ -170,7 +170,7 @@ RSpec.describe "Transactions funding group edit form", type: :request do
 
     get "/transactions/#{leg.id}/edit", headers: xhr
 
-    expect(response.body).not_to include(%q{id="edit-funding-account-field"})
+    expect(response.body).not_to include('id="edit-funding-account-field"')
   end
 
   it "moves the transfer leg to a different funding account" do
