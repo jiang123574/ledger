@@ -474,8 +474,18 @@ export default class extends Controller {
 
     // 非账单视图走 Turbo Stream：服务端渲染整页列表，卡片 UI 只有一份实现、余额也正确。
     // 信用卡账单视图容器结构不同，仍走 JSON + 前端插入。
-    const billView = new URLSearchParams(window.location.search).get('view_mode') === 'bill'
-    const requestUrl = form.action.replace(/\/$/, '') + (billView ? '.json' : '')
+    const currentParams = new URLSearchParams(window.location.search)
+    const billView = currentParams.get('view_mode') === 'bill'
+
+    // 必须把当前页面的筛选条件（账户、期间、类型、搜索、分类）一起提交，
+    // 否则服务端按空筛选重算，新增后列表会被重置成「全部交易」。
+    const filterParams = new URLSearchParams(currentParams)
+    ;['page', 'view_mode', 'open_modal', 'open_new_transaction', 'transfer', 'format']
+      .forEach(key => filterParams.delete(key))
+    const filterQuery = filterParams.toString()
+
+    const actionPath = form.action.split('?')[0].replace(/\/$/, '')
+    const requestUrl = actionPath + (billView ? '.json' : '') + (filterQuery ? `?${filterQuery}` : '')
 
     fetch(requestUrl, {
       method: 'POST',

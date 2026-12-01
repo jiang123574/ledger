@@ -796,5 +796,36 @@ RSpec.describe "Transactions", type: :request do
 
       expect(response).to have_http_status(:redirect)
     end
+
+    # 回归：新增后重渲染必须沿用当前账户筛选，否则列表会变回「全部交易」
+    it "only renders the filtered account's entries when account_id is given" do
+      post "/transactions", params: {
+        transaction: {
+          type: "EXPENSE", amount: 50, date: Date.current,
+          currency: "CNY", account_id: another_account.id, note: "OTHER ACCOUNT ROW"
+        }
+      }
+      expect(response).to have_http_status(:redirect)
+
+      post "/transactions?account_id=#{account.id}", params: base_params, headers: turbo_headers
+
+      expect(response.body).to include("Turbo stream note")
+      expect(response.body).not_to include("OTHER ACCOUNT ROW")
+    end
+
+    it "falls back to all entries when account_id is absent" do
+      post "/transactions", params: {
+        transaction: {
+          type: "EXPENSE", amount: 50, date: Date.current,
+          currency: "CNY", account_id: another_account.id, note: "OTHER ACCOUNT ROW"
+        }
+      }
+
+      post "/transactions", params: base_params, headers: turbo_headers
+
+      # 没有筛选时两条都应在列表里（证明上一条测试的排除不是因为记录没显示）
+      expect(response.body).to include("Turbo stream note")
+      expect(response.body).to include("OTHER ACCOUNT ROW")
+    end
   end
 end
