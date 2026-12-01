@@ -46,6 +46,17 @@
         <option value="indigo_amber">靛蓝/琥珀</option>
       </select>
     </div>
+    <div class="flex items-center justify-between py-3" data-controller="account-groups-setting">
+      <div>
+        <h3 class="font-medium text-primary dark:text-primary-dark">账户列表默认状态</h3>
+        <p class="text-sm text-secondary dark:text-secondary-dark">默认折叠时只展开当前选中的分组，切换账户会自动收起其他分组</p>
+        <p class="text-xs text-green-600 dark:text-green-400 mt-1 hidden" data-account-groups-setting-target="hint"></p>
+      </div>
+      <select data-action="change->account-groups-setting#change" class="px-3 py-1.5 text-sm rounded-lg border border-border dark:border-border-dark bg-white dark:bg-container-dark text-primary dark:text-primary-dark focus:ring-blue-500 dark:focus:ring-blue-400 focus:border-blue-500 dark:focus:border-blue-400">
+        <option value="expanded" <%= cookies[:account_groups_mode] == "collapsed" ? "" : "selected" %>>默认不折叠</option>
+        <option value="collapsed" <%= cookies[:account_groups_mode] == "collapsed" ? "selected" : "" %>>默认折叠</option>
+      </select>
+    </div>
   </div>
 </section>
 

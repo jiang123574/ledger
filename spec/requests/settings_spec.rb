@@ -19,6 +19,26 @@ RSpec.describe "Settings", type: :request do
         get settings_general_path
         expect(response).to have_http_status(:success)
       end
+
+      it "offers the account group default state option" do
+        get settings_general_path
+
+        expect(response.body).to include("账户列表默认状态")
+        expect(response.body).to include('value="expanded"')
+        expect(response.body).to include('value="collapsed"')
+      end
+
+      it "preselects the collapsed option when the cookie is set" do
+        cookies[:account_groups_mode] = "collapsed"
+        get settings_general_path
+
+        doc = Nokogiri::HTML(response.body)
+        select = doc.at_css('[data-controller="account-groups-setting"] select')
+
+        expect(select).to be_present
+        expect(select.at_css('option[value="collapsed"]')["selected"]).to be_present
+        expect(select.at_css('option[value="expanded"]')["selected"]).to be_nil
+      end
     end
 
     context "currencies section" do
