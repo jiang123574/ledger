@@ -221,3 +221,18 @@
 - `inputmode="decimal"` 已在金额输入框视图配置
 
 计划中假设的缺口不成立。唯一的真实缺陷是半分舍入的浮点误差（`1.005` → `1.00`），已在 P2-1a 修复（PR #423）。
+
+---
+
+## P2-2 进展与审计（2026-12-01）
+
+**hotkey 与 DS::Table 部分无需新建：**
+
+- 快捷键系统已完整实现：`shortcuts_controller.rb` 定义默认快捷键，`app/views/layouts/application.html.erb` 的全局 keydown 处理 n/s//、g 序列导航、? 帮助、Escape，另有可配置快捷键设置页面。sure 的 hotkey 控制器是已有能力的重复。
+- `DS::Table` 尚未引入（12 个视图手写 `<table>`），但改造 12 个视图风险较高，且与本计划的其他项无依赖，作为独立后续项评估。
+
+**本次交付：list_keyboard_navigation 控制器（基础设施）**
+
+- 新增通用列表键盘导航控制器（ArrowDown/Up 移动焦点、Enter 触发行 click、输入框内不拦截），已注册 importmap + index.js，附 5 个测试。
+- 该控制器是可复用能力，尚未接入交易列表：交易行本身没有 click handler（编辑/退款/删除是行内独立按钮），接入需同时定义行的激活行为（如点行打开编辑弹窗），属于交互变更，需配合 UI 验证单独进行。
+- 接入指引：给列表容器加 `data-controller="list-keyboard-navigation"`，行元素带 `data-entry-id` 且可聚焦（tabindex），并定义行的 click 行为。
