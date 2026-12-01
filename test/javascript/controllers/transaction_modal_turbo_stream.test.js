@@ -84,4 +84,59 @@ describe('TransactionModalController#submitAndContinue 响应格式', () => {
     const amount = document.querySelector('input[name="transaction[amount]"]')
     await vi.waitFor(() => expect(amount.value).toBe(''))
   })
+
+  // 回归：曾经只提交 POST /transactions，URL 上的筛选条件没带过去，
+  // 服务端按空筛选重渲染，新增后列表变成「全部交易」。
+  it('提交时带上当前账户筛选与期间条件', async () => {
+    window.history.replaceState({}, '', '/accounts?account_id=42&period_type=month&period_value=2026-12&type=EXPENSE')
+    const fetchSpy = vi.fn().mockResolvedValue({
+      ok: true,
+      text: () => Promise.resolve('<turbo-stream action="replace" target="transactions-container"><template>x</template></turbo-stream>')
+    })
+    global.fetch = fetchSpy
+
+    buildController().submitAndContinue()
+
+    await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalled())
+    const [url] = fetchSpy.mock.calls[0]
+    expect(url).toContain('account_id=42')
+    expect(url).toContain('period_type=month')
+    expect(url).toContain('period_value=2026-12')
+    expect(url).toContain('type=EXPENSE')
+  })
+
+  it('不把分页和弹窗状态传给创建接口', async () => {
+    window.history.replaceState({}, '', '/accounts?account_id=42&page=3&open_modal=true&view_mode=date')
+    const fetchSpy = vi.fn().mockResolvedValue({
+      ok: true,
+      text: () => Promise.resolve('<turbo-stream action="replace" target="transactions-container"><template>x</template></turbo-stream>')
+    })
+    global.fetch = fetchSpy
+
+    buildController().submitAndContinue()
+
+    await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalled())
+    const [url] = fetchSpy.mock.calls[0]
+    expect(url).toContain('account_id=42')
+    expect(url).not.toContain('page=')
+    expect(url).not.toContain('open_modal')
+    expect(url).not.toContain('view_mode')
+  })
+
+  it('账单视图的 JSON 请求同样保留筛选条件', async () => {
+    window.history.replaceState({}, '', '/accounts?account_id=42&view_mode=bill')
+    const fetchSpy = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ success: true, entry: null })
+    })
+    global.fetch = fetchSpy
+
+    buildController().submitAndContinue()
+
+    await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalled())
+    const [url] = fetchSpy.mock.calls[0]
+    expect(url).toContain('/transactions.json?')
+    expect(url).toContain('account_id=42')
+    expect(url).not.toContain('view_mode')
+  })
 })
