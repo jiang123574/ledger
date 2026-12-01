@@ -1,7 +1,7 @@
 import { Controller } from "@hotwired/stimulus"
 import { showSuccessToast, showErrorToast, showInfoToast } from "utils/toast_utils"
 import { applyAmountExpressions, INVALID_AMOUNT_MESSAGE } from "amount_expression"
-import { insertEntryToBillContainer, removeEntryFromList, getBillStatementController } from "utils/entry_list_utils"
+import { removeEntryFromList, getBillStatementController } from "utils/entry_list_utils"
 import { createCategorySelector, createIncomeAccountSelector, createTransferSelectors, createFundingAccountSelector, forceInitTransferSelectors } from "utils/selector_factory"
 
 export default class extends Controller {
@@ -521,30 +521,20 @@ export default class extends Controller {
           showSuccessToast(data.message || '交易已创建，请继续录入')
           this.resetFormInputs(form)
 
-          // 仅信用卡账单视图走到这里
+          // 仅信用卡账单视图走到这里：重新加载该期账单（服务端渲染），不再插入单行卡片
           const billController = getBillStatementController()
-          if (billController && data.entry) {
-            const entryDate = data.entry.date
-            const startDate = billController.selectedStartDate
-            const endDate = billController.selectedEndDate
+          if (billController) {
+            const dates = []
+            if (data.entry?.date) dates.push(data.entry.date)
+            if (data.entries) data.entries.forEach(e => e.date && dates.push(e.date))
 
-            if (entryDate >= startDate && entryDate <= endDate) {
-              insertEntryToBillContainer(data.entry, this.getEntryOptions())
-            } else {
-              showInfoToast('交易已创建，不在当前账单期')
-            }
-          } else if (data.entries && data.entries.length > 0) {
-            data.entries.forEach(entry => {
-              const entryDate = entry.date
-              const startDate = billController?.selectedStartDate
-              const endDate = billController?.selectedEndDate
+            const start = billController.selectedStartDate
+            const end = billController.selectedEndDate
+            const inRange = dates.length === 0 ||
+              dates.some(d => start && end && d >= start && d <= end)
 
-              if (billController && entryDate >= startDate && entryDate <= endDate) {
-                insertEntryToBillContainer(entry, this.getEntryOptions())
-              } else {
-                showInfoToast('交易已创建，不在当前账单期')
-              }
-            })
+            billController.loadBillEntries()
+            if (!inRange) showInfoToast('交易已创建，不在当前账单期')
           }
         } else {
           showErrorToast(data.error || '保存失败')

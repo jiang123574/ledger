@@ -208,13 +208,18 @@ export default class extends Controller {
       container.dispatchEvent(new CustomEvent("credit-bill-entries:loading", { bubbles: true }))
     }
 
-    fetch(`/accounts/${this.accountIdValue}/bills_entries.json?start_date=${this.selectedStartDate}&end_date=${this.selectedEndDate}`, {
-      headers: { "X-Requested-With": "XMLHttpRequest" }
+    // 服务端渲染 Turbo Stream 片段，前端不再拼卡片
+    fetch(`/accounts/${this.accountIdValue}/bills_entries?start_date=${this.selectedStartDate}&end_date=${this.selectedEndDate}`, {
+      headers: {
+        "X-Requested-With": "XMLHttpRequest",
+        "Accept": "text/vnd.turbo-stream.html"
+      }
     })
-      .then(r => r.json())
-      .then(data => {
-        this.allBillEntries = data.entries || []
+      .then(r => r.text())
+      .then(html => {
+        if (window.Turbo) window.Turbo.renderStreamMessage(html)
         this.applyFilter()
+        this.dispatchBillEntriesEvent("credit-bill-entries:rendered", {})
       })
       .catch(err => {
         console.error(err)
@@ -241,13 +246,17 @@ export default class extends Controller {
   }
 
   applyFilter() {
-    const filtered = this.allBillEntries.filter(e => {
-      if (this.currentBillFilter === "all") return true
-      if (this.currentBillFilter === "repay") return e.is_repayment
-      if (this.currentBillFilter === "spend") return e.is_spend
-      return true
+    // 服务端已渲染全部记录，这里只按「还款/消费」切换行的显示
+    const container = document.getElementById("bill-entries-container")
+    if (!container) return
+
+    container.querySelectorAll("[data-entry-amount-sign]").forEach(row => {
+      const sign = row.dataset.entryAmountSign
+      const show = this.currentBillFilter === "all" ||
+        (this.currentBillFilter === "repay" && sign === "in") ||
+        (this.currentBillFilter === "spend" && sign === "out")
+      row.style.display = show ? "" : "none"
     })
-    this.dispatchBillEntriesEvent("credit-bill-entries:render", { entries: filtered })
   }
 
   // === 录入基准账单弹窗 ===

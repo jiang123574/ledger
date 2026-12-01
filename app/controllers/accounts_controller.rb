@@ -166,6 +166,9 @@ class AccountsController < ApplicationController
 
   # 某期账单的交易明细（JSON，用于下方表格）
   def bills_entries
+    # Turbo Stream 分支：账单明细也由服务端渲染，前端不再拼卡片
+    return render_bills_entries_stream if request.format.turbo_stream?
+
     unless @account.credit_card?
       render json: { entries: [] }
       return
@@ -410,6 +413,49 @@ class AccountsController < ApplicationController
   end
 
   private
+
+  # 账单明细的 Turbo Stream 渲染（C 阶段 3）。
+  # 余额口径与 JSON 分支一致：从账户初始余额起，按该期记录从早到晚累加。
+  def render_bills_entries_stream
+    empty_stream = turbo_stream.replace("bill-entries-container", html: "")
+
+    return render turbo_stream: empty_stream unless @account.credit_card?
+
+    start_date = safe_parse_date(params[:start_date])
+    end_date = safe_parse_date(params[:end_date])
+    return render turbo_stream: empty_stream unless start_date && end_date
+
+    entries = @account.transaction_entries
+                      .where(date: start_date..end_date)
+                      .includes(:entryable, entryable: :category)
+                      .order(date: :desc, sort_order: :desc)
+                      .to_a
+    Entry.preload_transfer_accounts(entries)
+
+    running_balance = @account.initial_balance.to_d
+    balance_map = {}
+    entries.reverse_each do |entry|
+      running_balance += entry.amount.to_d
+      balance_map[entry.id] = running_balance
+    end
+
+    render turbo_stream: turbo_stream.replace(
+      "bill-entries-container",
+      partial: "accounts/entries_list",
+      locals: {
+        entries_with_balance: entries.map { |entry| [ entry, balance_map[entry.id] ] },
+        # 账单视图恒为单账户，转账显示为「转入/转出」
+        account_filter: @account.id.to_s,
+        accounts_map: { @account.id => @account }
+      }
+    )
+  end
+
+  def safe_parse_date(value)
+    Date.parse(value.to_s)
+  rescue Date::Error, TypeError
+    nil
+  end
 
   # 「加载更多」的 Turbo Stream 响应：把下一页追加到列表末尾。
   # 与服务端首屏共用 entries_list / entry_row partial，余额由 entries_with_balance 计算。
