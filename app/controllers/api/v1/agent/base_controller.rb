@@ -2,6 +2,7 @@ module Api
   module V1
     module Agent
       class BaseController < ApplicationController
+        skip_before_action :require_login
         skip_before_action :verify_authenticity_token
         before_action :set_agent_api_headers
         before_action :authenticate_agent!
@@ -66,8 +67,23 @@ module Api
             )
           end
 
+          if request.content_length.to_i > AgentApi::Limits::MAX_JSON_BODY_BYTES
+            raise AgentApi::Error.new(
+              "payload_too_large",
+              "请求体不能超过 16KB",
+              status: 413
+            )
+          end
+
           raw_body = request.raw_post
           raise_malformed_json("请求体不能为空") if raw_body.blank?
+          if raw_body.bytesize > AgentApi::Limits::MAX_JSON_BODY_BYTES
+            raise AgentApi::Error.new(
+              "payload_too_large",
+              "请求体不能超过 16KB",
+              status: 413
+            )
+          end
 
           payload = JSON.parse(raw_body)
           unless payload.is_a?(Hash)

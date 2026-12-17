@@ -3,11 +3,13 @@ module AgentApi
     ALLOWED_FIELDS = %w[type amount account_id category_id date name note notes currency].freeze
     MAX_AMOUNT = BigDecimal("1000000000000")
 
-    def initialize(token:, payload:, idempotency_key:, request_id:)
+    def initialize(token:, payload:, idempotency_key:, request_id:, request_ip:, user_agent:)
       @token = token
       @payload = payload
       @idempotency_key = idempotency_key
       @request_id = request_id
+      @request_ip = request_ip
+      @user_agent = user_agent
     end
 
     def call
@@ -30,7 +32,7 @@ module AgentApi
     private
 
     def find_idempotency_record
-      AgentApiIdempotencyKey.find_by(agent_api_token_id: @token.id, key: @idempotency_key)
+      AgentApiIdempotencyKey.active.find_by(agent_api_token_id: @token.id, key: @idempotency_key)
     end
 
     def validate_payload_shape!
@@ -182,6 +184,10 @@ module AgentApi
       response_body = nil
 
       AgentApiIdempotencyKey.transaction(requires_new: true) do
+        AgentApiIdempotencyKey.expired
+          .where(agent_api_token_id: @token.id, key: @idempotency_key)
+          .delete_all
+
         idempotency = AgentApiIdempotencyKey.create!(
           agent_api_token: @token,
           key: @idempotency_key,
@@ -246,7 +252,13 @@ module AgentApi
         "type" => attributes[:type],
         "category_id" => attributes[:category_id],
         "date" => attributes[:date].iso8601,
-        "idempotency_key" => @idempotency_key
+        "idempotency_key" => @idempotency_key,
+        "amount" => format("%.2f", attributes[:amount]),
+        "currency" => attributes[:currency],
+        "name" => attributes[:name],
+        "notes" => attributes[:notes],
+        "request_ip" => @request_ip,
+        "user_agent" => @user_agent
       }
     end
 
@@ -257,10 +269,15 @@ module AgentApi
     end
 
     def parse_positive_integer!(value, field)
-      return value if value.is_a?(Integer) && value.positive?
-      return value.to_i if value.is_a?(String) && value.match?(/\A[1-9]\d*\z/)
+      number = if value.is_a?(Integer)
+        value
+      elsif value.is_a?(String) && value.match?(/\A[1-9]\d*\z/)
+        value.to_i
+      end
 
-      invalid!(field, "必须是正整数")
+      invalid!(field, "必须是正整数") unless number&.positive?
+      invalid!(field, "超过允许范围") if number > Limits::MAX_DATABASE_ID
+      number
     end
 
     def invalid!(field, message)

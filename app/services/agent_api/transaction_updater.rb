@@ -2,11 +2,13 @@ module AgentApi
   class TransactionUpdater
     ALLOWED_FIELDS = %w[category_id name note notes].freeze
 
-    def initialize(token:, id:, payload:, request_id:)
+    def initialize(token:, id:, payload:, request_id:, request_ip:, user_agent:)
       @token = token
       @id = id
       @payload = payload
       @request_id = request_id
+      @request_ip = request_ip
+      @user_agent = user_agent
     end
 
     def call
@@ -23,10 +25,7 @@ module AgentApi
       result = apply_changes(entry, changes, before)
       return { entry: entry, changed: false } unless result[:changed]
 
-      if result[:changed_fields].include?("category_id")
-        BudgetItem.refresh_for_category(before["category_id"]) if before["category_id"]
-        BudgetItem.refresh_for_category(changes[:category_id]) if changes[:category_id]
-      end
+      CacheBuster.bump(:budgets) if result[:changed_fields].include?("category_id")
 
       { entry: entry.reload, changed: true }
     end
@@ -56,6 +55,9 @@ module AgentApi
     def find_transaction!
       id = @id.to_s
       unless id.match?(/\A[1-9]\d*\z/)
+        raise Error.new("transaction_not_found", "找不到指定交易", status: 404)
+      end
+      if id.to_i > Limits::MAX_DATABASE_ID
         raise Error.new("transaction_not_found", "找不到指定交易", status: 404)
       end
 
@@ -160,6 +162,13 @@ module AgentApi
         changed_fields = before.keys.select { |key| before[key] != after[key] }
         next if changed_fields.empty?
 
+        metadata = {
+          "before" => before,
+          "after" => after,
+          "changed_fields" => changed_fields,
+          "request_ip" => @request_ip,
+          "user_agent" => @user_agent
+        }
         AgentApiAuditLog.create!(
           agent_api_token: @token,
           token_name: @token.name,
@@ -167,22 +176,29 @@ module AgentApi
           resource_type: "Entry",
           resource_id: entry.id,
           request_id: @request_id,
-          metadata: {
-            "before" => before,
-            "after" => after,
-            "changed_fields" => changed_fields
-          }
+          metadata: metadata
         )
+
+        if changed_fields.include?("category_id")
+          BudgetItem.refresh_for_category(before["category_id"], bump_cache: false) if before["category_id"]
+          BudgetItem.refresh_for_category(after["category_id"], bump_cache: false) if after["category_id"]
+        end
+
         result = { changed: true, changed_fields: changed_fields }
       end
       result
     end
 
     def parse_positive_integer!(value, field)
-      return value if value.is_a?(Integer) && value.positive?
-      return value.to_i if value.is_a?(String) && value.match?(/\A[1-9]\d*\z/)
+      number = if value.is_a?(Integer)
+        value
+      elsif value.is_a?(String) && value.match?(/\A[1-9]\d*\z/)
+        value.to_i
+      end
 
-      invalid!(field, "必须是正整数")
+      invalid!(field, "必须是正整数") unless number&.positive?
+      invalid!(field, "超过允许范围") if number > Limits::MAX_DATABASE_ID
+      number
     end
 
     def invalid!(field, message)

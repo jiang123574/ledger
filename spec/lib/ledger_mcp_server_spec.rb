@@ -268,7 +268,8 @@ RSpec.describe LedgerMcpServer do
 
       expect(result["isError"]).to be(true)
       expect(result.dig("structuredContent", "error", "code")).to eq("api_unavailable")
-      expect(result.dig("structuredContent", "error", "message")).to include("connection refused")
+      expect(result.dig("structuredContent", "error", "message")).to eq("无法连接 Ledger API，请确认服务已启动且 LEDGER_API_URL 配置正确")
+      expect(result.dig("structuredContent", "error", "message")).not_to include("connection refused")
     end
   end
 end

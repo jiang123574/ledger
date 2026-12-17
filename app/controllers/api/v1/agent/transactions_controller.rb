@@ -2,7 +2,7 @@ module Api
   module V1
     module Agent
       class TransactionsController < BaseController
-        before_action :require_read_scope!, only: %i[index show]
+        before_action :require_read_scope!, only: %i[index show update]
         before_action :require_write_scope!, only: %i[create update]
         before_action :validate_no_query_params!, only: %i[show create update]
 
@@ -18,7 +18,7 @@ module Api
 
           total = entries.count
           limit = query_integer("limit", default: 50, min: 1, max: 200)
-          offset = query_integer("offset", default: 0, min: 0)
+          offset = query_integer("offset", default: 0, min: 0, max: 1_000_000)
           records = entries.reverse_chronological.limit(limit).offset(offset).to_a
 
           if records.any?
@@ -52,20 +52,25 @@ module Api
             token: current_agent_token,
             payload: json_payload,
             idempotency_key: request.headers["Idempotency-Key"],
-            request_id: request.request_id
+            request_id: request.request_id,
+            request_ip: request.remote_ip,
+            user_agent: request.user_agent
           ).call
 
-          bump_cache unless result[:replayed]
+          bump_cache
           response.headers["Idempotency-Replayed"] = "true" if result[:replayed]
           render json: result[:body], status: result[:status]
         end
 
         def update
+          payload = json_payload
           result = AgentApi::TransactionUpdater.new(
             token: current_agent_token,
             id: params[:id],
-            payload: json_payload,
-            request_id: request.request_id
+            payload: payload,
+            request_id: request.request_id,
+            request_ip: request.remote_ip,
+            user_agent: request.user_agent
           ).call
 
           bump_cache if result[:changed]
@@ -183,7 +188,8 @@ module Api
           end
           number = value.to_i
           invalid_query!(key, "不能小于 #{min}") if number < min
-          invalid_query!(key, "不能大于 #{max}") if max && number > max
+          max ||= AgentApi::Limits::MAX_DATABASE_ID
+          invalid_query!(key, "不能大于 #{max}") if number > max
           number
         end
 
@@ -193,7 +199,12 @@ module Api
             raise AgentApi::Error.new("transaction_not_found", "找不到指定交易", status: 404)
           end
 
-          entry = Entry.visible.transactions_only.find_by(id: id.to_i)
+          numeric_id = id.to_i
+          if numeric_id > AgentApi::Limits::MAX_DATABASE_ID
+            raise AgentApi::Error.new("transaction_not_found", "找不到指定交易", status: 404)
+          end
+
+          entry = Entry.visible.transactions_only.find_by(id: numeric_id)
           return entry if entry
 
           raise AgentApi::Error.new("transaction_not_found", "找不到指定交易", status: 404)

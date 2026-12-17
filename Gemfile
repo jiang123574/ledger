@@ -50,7 +50,7 @@ gem "kaminari"
 gem "rack-attack"
 
 # MCP SDK for the local stdio adapter
-gem "mcp", ">= 0.9.2"
+gem "mcp", "~> 1.11"
 
 group :development, :test do
   # See https://guides.rubyonrails.org/debugging_rails_applications.html#debugging-with-the-debug-gem

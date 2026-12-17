@@ -30,13 +30,27 @@ class AgentApiToken < ApplicationRecord
     return if raw_token.blank?
 
     token = find_by(token_digest: digest(raw_token))
-    return unless token&.active?
+    if token.nil?
+      legacy_token = find_by(token_digest: legacy_digest(raw_token))
+      return unless legacy_token&.active?
+
+      legacy_token.update_columns(
+        token_digest: digest(raw_token),
+        last_used_at: Time.current
+      )
+      return legacy_token
+    end
+    return unless token.active?
 
     token.update_column(:last_used_at, Time.current)
     token
   end
 
   def self.digest(raw_token)
+    OpenSSL::HMAC.hexdigest("SHA256", Rails.application.secret_key_base, raw_token.to_s)
+  end
+
+  def self.legacy_digest(raw_token)
     Digest::SHA256.hexdigest(raw_token.to_s)
   end
 

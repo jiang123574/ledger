@@ -505,7 +505,7 @@ DEPENDENCIES
   kamal
   kaminari
   lucide-rails (~> 0.2.0)!
-  mcp (>= 0.9.2)
+  mcp (~> 1.11)
   pg
   propshaft
   puma (>= 5.0)

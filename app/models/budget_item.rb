@@ -52,7 +52,7 @@ class BudgetItem < ApplicationRecord
   end
 
   class << self
-    def refresh_for_category(category_id)
+    def refresh_for_category(category_id, bump_cache: true)
       return if category_id.blank?
 
       all_related_ids = ([ category_id ] + Category.ancestor_ids_for([ category_id ]) + Category.descendant_ids_for([ category_id ])).uniq
@@ -67,7 +67,7 @@ class BudgetItem < ApplicationRecord
       affected_single_budget_ids = affected_items.pluck(:single_budget_id).uniq
       SingleBudget.where(id: affected_single_budget_ids).each(&:recalculate_spent_amount)
 
-      CacheBuster.bump(:budgets)
+      CacheBuster.bump(:budgets) if bump_cache
     end
 
     private

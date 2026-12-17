@@ -106,11 +106,11 @@ RSpec.describe "Agent API", type: :request do
       headers: json_headers(token, { "Idempotency-Key" => key }.merge(extra_headers))
   end
 
-  def update_transaction(id, payload = nil, token: write_raw, **inline_payload)
+  def update_transaction(id, payload = nil, token: write_raw, extra_headers: {}, **inline_payload)
     payload ||= inline_payload
     patch "/api/v1/agent/transactions/#{id}",
       params: JSON.generate(payload),
-      headers: json_headers(token)
+      headers: json_headers(token, extra_headers)
   end
 
   def issue_token(scopes:, name: nil)
@@ -179,6 +179,25 @@ RSpec.describe "Agent API", type: :request do
       get "/api/v1/agent/transactions", headers: headers_for(write_only_raw)
       expect(response).to have_http_status(:forbidden)
       expect(parsed.dig("error", "code")).to eq("insufficient_scope")
+
+      get "/api/v1/agent/transactions/#{expense_entry.id}", headers: headers_for(write_only_raw)
+      expect(response).to have_http_status(:forbidden)
+      expect(parsed.dig("error", "code")).to eq("insufficient_scope")
+    end
+
+    it "does not let a write-only token read transaction details through PATCH" do
+      entry = make_entry
+      write_only_raw = issue_token(scopes: %w[write])
+
+      expect {
+        update_transaction(entry.id, { name: "越权修改" }, token: write_only_raw)
+      }.not_to change(AgentApiAuditLog, :count)
+
+      expect(response).to have_http_status(:forbidden)
+      expect(parsed.dig("error", "code")).to eq("insufficient_scope")
+      expect(response.body).not_to include(entry.name)
+      expect(entry.reload.name).to eq("待修改交易")
+      expect(entry.entryable.reload.category_id).to eq(expense_category.id)
     end
   end
 
@@ -316,6 +335,14 @@ RSpec.describe "Agent API", type: :request do
 
       get "/api/v1/agent/transactions", params: { category_id: 0 }, headers: headers_for
       expect(response).to have_http_status(:unprocessable_content)
+
+      huge_integer = "9" * 40
+      %w[offset account_id category_id].each do |field|
+        get "/api/v1/agent/transactions", params: { field => huge_integer }, headers: headers_for
+        expect(response).to have_http_status(:unprocessable_content), "expected 422 for #{field}"
+        expect(parsed.dig("error", "code")).to eq("invalid_request")
+        expect(parsed.dig("error", "details").to_s).to include(field)
+      end
     end
   end
 
@@ -338,7 +365,7 @@ RSpec.describe "Agent API", type: :request do
     end
 
     it "returns 404 for hidden, non-transaction, missing, and malformed ids" do
-      [ hidden_entry.id, valuation_entry.id, 0, "abc" ].each do |id|
+      [ hidden_entry.id, valuation_entry.id, 0, "abc", "9" * 40 ].each do |id|
         get "/api/v1/agent/transactions/#{id}", headers: headers_for
         expect(response).to have_http_status(:not_found)
         expect(parsed.dig("error", "code")).to eq("transaction_not_found")
@@ -376,7 +403,7 @@ RSpec.describe "Agent API", type: :request do
 
       key = SecureRandom.uuid
       expect {
-        create_transaction(valid_expense, key: key)
+        create_transaction(valid_expense, key: key, extra_headers: { "User-Agent" => "review-agent/1.0" })
       }.to change(Entry, :count).by(1)
         .and change(AgentApiIdempotencyKey, :count).by(1)
         .and change(AgentApiAuditLog, :count).by(1)
@@ -417,7 +444,13 @@ RSpec.describe "Agent API", type: :request do
         "account_id" => account.id,
         "type" => "expense",
         "category_id" => expense_category.id,
-        "idempotency_key" => key
+        "idempotency_key" => key,
+        "amount" => "12.30",
+        "currency" => "CNY",
+        "name" => "咖啡",
+        "notes" => "下午提神",
+        "request_ip" => "127.0.0.1",
+        "user_agent" => "review-agent/1.0"
       )
       expect(audit.metadata.to_s).not_to include(write_raw)
     end
@@ -459,6 +492,38 @@ RSpec.describe "Agent API", type: :request do
       expect(JSON.parse(response.body)).to eq(JSON.parse(first_body))
       expect(AgentApiIdempotencyKey.count).to eq(1)
       expect(AgentApiAuditLog.count).to eq(1)
+    end
+
+    it "invalidates account and entry caches again when replaying a committed create" do
+      key = SecureRandom.uuid
+      create_transaction(valid_expense, key: key)
+      expect(response).to have_http_status(:created)
+
+      allow(CacheBuster).to receive(:bump).and_call_original
+      create_transaction(valid_expense, key: key)
+
+      expect(response).to have_http_status(:created)
+      expect(response.headers["Idempotency-Replayed"]).to eq("true")
+      expect(CacheBuster).to have_received(:bump).with(:entries)
+      expect(CacheBuster).to have_received(:bump).with(:accounts)
+    end
+
+    it "expires idempotency records after seven days and allows the key to be reused" do
+      key = SecureRandom.uuid
+      create_transaction(valid_expense, key: key)
+      expect(response).to have_http_status(:created)
+
+      record = AgentApiIdempotencyKey.find_by!(key: key)
+      expect(record.expires_at).to be_within(5.seconds).of(7.days.from_now)
+      record.update_columns(expires_at: 1.second.ago)
+
+      expect {
+        create_transaction(valid_expense, key: key)
+      }.to change(Entry, :count).by(1)
+      expect(response).to have_http_status(:created)
+      expect(response.headers["Idempotency-Replayed"]).to be_nil
+      expect(AgentApiIdempotencyKey.where(key: key).count).to eq(1)
+      expect(AgentApiIdempotencyKey.find_by!(key: key).expires_at).to be > Time.current
     end
 
     it "rejects reuse of a key with a different payload and scopes keys to the token" do
@@ -537,6 +602,20 @@ RSpec.describe "Agent API", type: :request do
       expect(parsed.dig("error", "code")).to eq("invalid_json")
     end
 
+    it "rejects JSON request bodies larger than 16 KiB before parsing them" do
+      key = SecureRandom.uuid
+      oversized = valid_expense.merge(note: "x" * 17_000)
+
+      expect {
+        create_transaction(oversized, key: key)
+      }.not_to change(Entry, :count)
+
+      expect(response).to have_http_status(413)
+      expect(parsed.dig("error", "code")).to eq("payload_too_large")
+      expect(AgentApiIdempotencyKey.where(key: key)).to be_empty
+      expect(AgentApiAuditLog.where(request_id: request.request_id)).to be_empty
+    end
+
     it "rejects unknown fields and invalid amount/date/category/account values" do
       cases = [
         [ valid_expense.merge(unexpected: 1), "unexpected" ],
@@ -552,7 +631,9 @@ RSpec.describe "Agent API", type: :request do
         [ valid_expense.merge(currency: "USD"), "currency" ],
         [ valid_expense.merge(note: "a", notes: "b"), "note" ],
         [ valid_expense.except(:account_id), "account_id" ],
-        [ valid_expense.merge(account_id: hidden_account.id), "account_id" ]
+        [ valid_expense.merge(account_id: hidden_account.id), "account_id" ],
+        [ valid_expense.merge(account_id: 10**30), "account_id" ],
+        [ valid_expense.merge(category_id: 10**30), "category_id" ]
       ]
 
       cases.each do |payload, field|
@@ -570,7 +651,11 @@ RSpec.describe "Agent API", type: :request do
       old_category_id = expense_category.id
 
       expect {
-        update_transaction(entry.id, name: "晚餐", note: "家庭聚餐", category_id: other_expense_category.id)
+        update_transaction(
+          entry.id,
+          { name: "晚餐", note: "家庭聚餐", category_id: other_expense_category.id },
+          extra_headers: { "User-Agent" => "review-agent/1.0" }
+        )
       }.to change(AgentApiAuditLog, :count).by(1)
 
       expect(response).to have_http_status(:ok)
@@ -588,6 +673,10 @@ RSpec.describe "Agent API", type: :request do
         "after" => { "category_id" => other_expense_category.id, "name" => "晚餐", "notes" => "家庭聚餐" }
       )
       expect(audit.metadata["changed_fields"]).to contain_exactly("category_id", "name", "notes")
+      expect(audit.metadata).to include(
+        "request_ip" => "127.0.0.1",
+        "user_agent" => "review-agent/1.0"
+      )
       expect(audit.metadata.to_s).not_to include(write_raw)
     end
 
@@ -646,6 +735,49 @@ RSpec.describe "Agent API", type: :request do
       expect(transport_item.reload.spent_amount).to eq(before_transport + 40)
     end
 
+    it "rolls back the entry, audit, and budget refresh together when a budget refresh fails" do
+      entry = make_entry(amount: BigDecimal("40"))
+      single_budget = SingleBudget.create!(
+        name: "回滚测试预算",
+        start_date: Date.current.beginning_of_month,
+        end_date: Date.current.end_of_month,
+        status: "active",
+        total_amount: 0
+      )
+      food_item = BudgetItem.create!(
+        single_budget: single_budget,
+        category: expense_category,
+        name: "餐饮",
+        amount: 300
+      )
+      transport_item = BudgetItem.create!(
+        single_budget: single_budget,
+        category: other_expense_category,
+        name: "交通",
+        amount: 300
+      )
+      food_before = food_item.reload.spent_amount
+      transport_before = transport_item.reload.spent_amount
+      refresh_calls = 0
+      allow(BudgetItem).to receive(:refresh_for_category).and_wrap_original do |original_method, category_id, **options|
+        refresh_calls += 1
+        raise "budget refresh failed" if refresh_calls == 2
+
+        original_method.call(category_id, **options)
+      end
+
+      expect {
+        update_transaction(entry.id, category_id: other_expense_category.id, name: "不应保存")
+      }.to raise_error(RuntimeError, "budget refresh failed")
+
+      expect(entry.reload.name).to eq("待修改交易")
+      expect(entry.entryable.reload.category_id).to eq(expense_category.id)
+      expect(AgentApiAuditLog.where(resource_id: entry.id, action: "update_transaction")).to be_empty
+      expect(food_item.reload.spent_amount).to eq(food_before)
+      expect(transport_item.reload.spent_amount).to eq(transport_before)
+      expect(refresh_calls).to eq(2)
+    end
+
     it "rejects invalid update payloads without changing the transaction" do
       entry = make_entry
       original_name = entry.name
@@ -658,6 +790,7 @@ RSpec.describe "Agent API", type: :request do
         [ { name: "x" * 201 }, "name", "invalid_request" ],
         [ { category_id: 0 }, "category_id", "invalid_request" ],
         [ { category_id: 9_999_999 }, "category_id", "category_not_found" ],
+        [ { category_id: 10**30 }, "category_id", "invalid_request" ],
         [ { category_id: income_category.id }, "category_id", "invalid_request" ],
         [ { note: 123 }, "note", "invalid_request" ],
         [ { note: "x" * 2001 }, "note", "invalid_request" ],
@@ -675,7 +808,7 @@ RSpec.describe "Agent API", type: :request do
     end
 
     it "returns 404 for hidden, valuation, missing, or malformed ids" do
-      [ hidden_entry.id, valuation_entry.id, 0, "abc" ].each do |id|
+      [ hidden_entry.id, valuation_entry.id, 0, "abc", "9" * 40 ].each do |id|
         update_transaction(id, name: "新名称")
         expect(response).to have_http_status(:not_found)
         expect(parsed.dig("error", "code")).to eq("transaction_not_found")

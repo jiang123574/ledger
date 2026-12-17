@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_17_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_17_160000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -95,8 +95,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_17_120000) do
     t.bigint "resource_id"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.datetime "expires_at", null: false
     t.index ["agent_api_token_id", "key"], name: "index_agent_api_idempotency_keys_on_agent_api_token_id_and_key", unique: true
     t.index ["agent_api_token_id"], name: "index_agent_api_idempotency_keys_on_agent_api_token_id"
+    t.index ["expires_at"], name: "index_agent_api_idempotency_keys_on_expires_at"
   end
 
   create_table "agent_api_tokens", force: :cascade do |t|

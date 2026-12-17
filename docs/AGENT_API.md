@@ -29,9 +29,10 @@ bin/rails 'agent_api:create_token[Read Only,read]'
 
 - 权限仅有 `read` 与 `write`；`write` 不会自动包含 `read`。
 - 不填到期时间则永不过期。
-- 明文 Token 形如 `lag_...`，数据库只保存 SHA-256 摘要。
+- 明文 Token 形如 `lag_...`，数据库只保存用应用 `secret_key_base` 计算的 HMAC-SHA256 摘要；旧版 SHA-256 摘要在下次成功认证时自动升级。更换 `secret_key_base` 会使已签发 Token 失效，需要重新签发。
 - 用 `bin/rails agent_api:list` 查看 Token（不会显示明文）。
 - 用 `bin/rails 'agent_api:revoke[ID]'` 撤销 Token；撤销与过期立即生效。
+- 幂等记录保留 7 天；可定期运行 `bin/rails agent_api:cleanup_idempotency` 清理过期记录。
 
 ## 2. HTTP API
 
@@ -41,7 +42,7 @@ Base URL：`/api/v1/agent`。请求头：
 Authorization: Bearer lag_你的Token
 ```
 
-所有响应带 `Cache-Control: no-store`。`GET /context`、`GET /accounts` 和 `GET /transactions` 需要 `read`；`POST /transactions` 和 `PATCH /transactions/:id` 需要 `write`。权限不足返回 `403 insufficient_scope`。
+所有响应带 `Cache-Control: no-store`。`GET /context`、`GET /accounts`、`GET /transactions` 需要 `read`；`POST /transactions` 需要 `write`；`PATCH /transactions/:id` 同时需要 `read` 和 `write`。权限不足返回 `403 insufficient_scope`。
 
 ### 2.1 获取上下文
 
@@ -97,9 +98,10 @@ Authorization: Bearer lag_你的Token
 | `start_date` / `end_date` | `YYYY-MM-DD`，均为闭区间；不能 `start_date > end_date` |
 | `q` | 在名称和备注中模糊搜索，最多 100 个字符 |
 | `limit` | 每页条数，1–200，默认 50 |
-| `offset` | 跳过条数，≥0，默认 0 |
+| `offset` | 跳过条数，0–1000000，默认 0 |
 
 结果按日期倒序。转账记录可以读取，`transfer` 为 `true`；写入接口不允许修改转账。
+超过数据库整数范围或字段上限的 ID、过滤值返回 `422 invalid_request`；详情和更新路径中超出范围的 ID 按不存在处理，返回 `404 transaction_not_found`。
 
 ```json
 {
@@ -139,7 +141,7 @@ Authorization: Bearer lag_你的Token
 
 `POST /api/v1/agent/transactions`
 
-必须带 `Content-Type: application/json` 和 `Idempotency-Key` 请求头（1–200 个可见 ASCII 字符，无空格，建议 UUID）。成功返回 `201`，重复提交同一幂等键且请求内容一致时返回相同的状态码与响应体，并带 `Idempotency-Replayed: true`。
+请求体必须是 `application/json` 对象，最大 16KB。创建还必须带 `Idempotency-Key` 请求头（1–200 个可见 ASCII 字符，无空格，建议 UUID）。成功返回 `201`，重复提交同一幂等键且请求内容一致时返回相同的状态码与响应体，并带 `Idempotency-Replayed: true`。
 
 ```bash
 curl -X POST http://127.0.0.1:3000/api/v1/agent/transactions \
@@ -165,7 +167,7 @@ curl -X POST http://127.0.0.1:3000/api/v1/agent/transactions \
 行为约束：
 
 - 只创建普通收入/支出交易，不支持转账、投资、估值、退款关联或删除。
-- 幂等键按 Token 隔离。同键不同请求内容返回 `409 idempotency_conflict`；同键失败请求不会占用幂等键，修正后可用同一键重试。
+- 幂等键按 Token 隔离，成功记录保留 7 天；过期后同一键可重新使用。同键不同请求内容返回 `409 idempotency_conflict`；同键失败请求不会占用幂等键，修正后可用同一键重试。
 - 写入与审计日志、幂等记录在同一数据库事务中；失败时整体回滚。
 
 ### 2.6 修改交易
@@ -173,11 +175,12 @@ curl -X POST http://127.0.0.1:3000/api/v1/agent/transactions \
 `PATCH /api/v1/agent/transactions/:id`（`PUT` 也映射到同一动作）
 
 只允许修改 `category_id`、`name`、`note` / `notes`，且至少提供一个字段。`category_id: null` 清除分类，`note: null` 或 `notes: null` 清除备注；`name` 不能为空。
+修改接口同时要求 Token 具备 `read` 与 `write` 权限；请求体必须是 `application/json` 对象，最大 16KB。
 
 - 仅支持普通非转账交易；转账返回 `422 unsupported_transaction`。
 - 分类必须存在且类型与交易类型一致。
 - 值没有实际变化时返回成功，但不写审计。
-- 分类变化后自动刷新变化前后的预算统计。
+- 分类变化后在同一事务中刷新变化前后的预算统计；统计刷新失败时，交易、审计和预算变更一起回滚。
 
 ```json
 {
@@ -208,6 +211,7 @@ curl -X POST http://127.0.0.1:3000/api/v1/agent/transactions \
 | 400 | `invalid_json` | 请求体为空、非法 JSON 或顶层不是对象 |
 | 401 | `unauthorized` | 缺少、格式错误、无效、已撤销或已过期的 Token |
 | 403 | `insufficient_scope` | Token 缺少 `read` 或 `write` |
+| 413 | `payload_too_large` | JSON 请求体超过 16KB |
 | 404 | `account_not_found` / `category_not_found` / `transaction_not_found` | 资源不存在或不可见 |
 | 404 | `not_found` | 其他记录未找到 |
 | 409 | `idempotency_conflict` / `idempotency_in_progress` | 同键不同内容 / 同键原请求尚未完成 |
@@ -217,9 +221,15 @@ curl -X POST http://127.0.0.1:3000/api/v1/agent/transactions \
 | 422 | `unsupported_transaction` | 尝试修改转账等不支持的类型 |
 | 400 | `missing_idempotency_key` / `invalid_idempotency_key` | 缺少或非法幂等键 |
 
+### 3.1 限流
+
+- 按 Token 限流，与来源 IP 无关：每个 Token 每分钟最多 100 次请求，其中写请求（`POST` / `PATCH` / `PUT` / `DELETE`）每分钟最多 20 次。
+- 超过限制返回 `429`，带 `Retry-After` 响应头和 Agent API 错误结构：`{ "success": false, "error": { "code": "rate_limited", "message": "请求过于频繁，请稍后再试" } }`。
+- 现有按 IP 的全局 API 限流仍然生效。
+
 ## 4. 审计
 
-`agent_api_audit_logs` 记录每次成功的创建（`create_transaction`）和实际产生变化的更新（`update_transaction`），包含 Token、Token 名称快照、资源 ID、请求 ID、变更前后值或创建参数。
+`agent_api_audit_logs` 记录每次成功的创建（`create_transaction`）和实际产生变化的更新（`update_transaction`），包含 Token、Token 名称快照、资源 ID、请求 ID、请求 IP、User-Agent、变更前后值或创建参数（金额、币种、名称、备注等）。
 
 - 不记录明文 Token 或任何密钥。
 - Token 撤销后历史审计仍保留，Token 名称快照不依赖关联记录。
@@ -271,10 +281,10 @@ curl -X POST http://127.0.0.1:3000/api/v1/agent/transactions \
 | `list_transactions` | `read` | `GET /transactions` |
 | `get_transaction` | `read` | `GET /transactions/:id` |
 | `create_transaction` | `write` + 写开关 | `POST /transactions`，`idempotency_key` 作为请求头 |
-| `update_transaction` | `write` + 写开关 | `PATCH /transactions/:id` |
+| `update_transaction` | `read` + `write` + 写开关 | `PATCH /transactions/:id` |
 
 - 工具结果同时返回文本 JSON 和 `structuredContent`；API 错误映射为 MCP `isError: true`，保留 `success: false`、`error.code`、`message`、`details`。
-- MCP server 连接不上 API 时返回 `api_unavailable`，不会假装写入成功。
+- MCP server 连接不上 API 时返回 `api_unavailable` 和固定排查提示，不回显底层网络错误，也不会假装写入成功。
 - 工具描述要求 AI 在任何写入前说明账户、金额、分类和日期并获得用户确认；创建重试必须复用同一个 `idempotency_key`。MCP 协议本身不能代替用户确认，客户端仍应启用写入审批。
 - 当前不提供删除、批量修改、转账、投资/估值、账户/预算/分类管理工具。
 
@@ -289,6 +299,8 @@ curl -H "Authorization: Bearer $LEDGER_AGENT_TOKEN" \
 # 3. 自动化测试
 bundle exec rspec \
   spec/models/agent_api_token_spec.rb \
+  spec/models/agent_api_idempotency_key_spec.rb \
   spec/requests/api/v1/agent_spec.rb \
+  spec/requests/rack_attack_spec.rb \
   spec/lib/ledger_mcp_server_spec.rb
 ```

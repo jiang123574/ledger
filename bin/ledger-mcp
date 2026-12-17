@@ -16,4 +16,4 @@ if [ -d "$ROOT/vendor/bundle" ]; then
   export BUNDLE_PATH="$ROOT/vendor/bundle"
 fi
 
-exec "$RUBY" "$ROOT/bin/ledger-mcp.rb" "$@"
+exec "$RUBY" -rbundler/setup "$ROOT/bin/ledger-mcp.rb" "$@"

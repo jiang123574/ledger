@@ -8,7 +8,9 @@ RSpec.describe AgentApiToken do
       token, raw = described_class.issue!(name: "CLI", scopes: %w[read])
 
       expect(raw).to match(/\Alag_[A-Za-z0-9_-]{40,}\z/)
-      expect(token.token_digest).to eq(Digest::SHA256.hexdigest(raw))
+      expected_digest = OpenSSL::HMAC.hexdigest("SHA256", Rails.application.secret_key_base, raw)
+      expect(token.token_digest).to eq(expected_digest)
+      expect(token.token_digest).not_to eq(Digest::SHA256.hexdigest(raw))
       expect(token.token_digest).not_to include(raw)
       expect(token.scopes).to eq(%w[read])
       expect(described_class.authenticate(raw)).to eq(token)
@@ -24,6 +26,24 @@ RSpec.describe AgentApiToken do
   end
 
   describe "authentication and revocation" do
+    it "upgrades a legacy SHA-256 digest after successful authentication" do
+      raw = "lag_#{SecureRandom.urlsafe_base64(32)}"
+      token = create(:agent_api_token, token_digest: Digest::SHA256.hexdigest(raw))
+
+      expect(described_class.authenticate(raw)).to eq(token)
+      expect(token.reload.token_digest).to eq(described_class.digest(raw))
+      expect(token.token_digest).not_to eq(Digest::SHA256.hexdigest(raw))
+    end
+
+    it "does not upgrade a legacy digest for a revoked token" do
+      raw = "lag_#{SecureRandom.urlsafe_base64(32)}"
+      legacy_digest = Digest::SHA256.hexdigest(raw)
+      token = create(:agent_api_token, token_digest: legacy_digest, revoked_at: Time.current)
+
+      expect(described_class.authenticate(raw)).to be_nil
+      expect(token.reload.token_digest).to eq(legacy_digest)
+    end
+
     it "rejects expired and revoked tokens" do
       token, raw = described_class.issue!(name: "expiring", scopes: %w[read], expires_at: 1.minute.ago)
       expect(described_class.authenticate(raw)).to be_nil

@@ -314,8 +314,8 @@ class LedgerMcpServer
     else
       error_response_from_api(response.status, response.body)
     end
-  rescue ApiClient::ConnectionError => e
-    error_response("api_unavailable", "无法连接 Ledger API：#{e.message}")
+  rescue ApiClient::ConnectionError
+    error_response("api_unavailable", "无法连接 Ledger API，请确认服务已启动且 LEDGER_API_URL 配置正确")
   end
 
   def success_response(payload)

@@ -42,4 +42,9 @@ namespace :agent_api do
     token.revoke!
     puts "已撤销 Agent API Token ##{token.id} #{token.name}"
   end
+
+  desc "清理已过期的 Agent API 幂等记录：bin/rails agent_api:cleanup_idempotency"
+  task cleanup_idempotency: :environment do
+    puts "已清理 #{AgentApiIdempotencyKey.cleanup!} 条过期幂等记录"
+  end
 end
