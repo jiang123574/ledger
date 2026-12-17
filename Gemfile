@@ -72,7 +72,6 @@ group :development, :test do
   gem "rubocop-rails-omakase", require: false
   gem "flog", require: false
   gem "reek", require: false
-
 end
 
 group :test do
