@@ -149,6 +149,24 @@ RSpec.describe "Agent API", type: :request do
       expect(response).to have_http_status(:unauthorized)
     end
 
+    it "returns token metadata for an active token without requiring read scope" do
+      write_only_raw = issue_token(scopes: %w[write], name: "mcp-identity")
+
+      get "/api/v1/agent/token", headers: headers_for(write_only_raw)
+
+      expect(response).to have_http_status(:ok)
+      expect(parsed).to eq(
+        "success" => true,
+        "token" => {
+          "name" => "mcp-identity",
+          "scopes" => [ "write" ],
+          "expires_at" => nil
+        }
+      )
+      expect(response.body).not_to include(write_only_raw)
+      expect(response.body).not_to include("token_digest")
+    end
+
     it "allows read endpoints for a read-only token but blocks writes" do
       read_raw = issue_token(scopes: %w[read])
 

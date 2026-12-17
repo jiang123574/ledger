@@ -113,9 +113,10 @@ class LedgerMcpServer
     new(base_url: base_url, token: token, allow_write: allow_write)
   end
 
-  def initialize(base_url:, token:, allow_write: false, client: nil)
+  def initialize(base_url:, token:, allow_write: false, allow_read: true, client: nil)
     @client = client || ApiClient.new(base_url: base_url, token: token)
     @allow_write = allow_write
+    @allow_read = allow_read
   end
 
   def build_server
@@ -126,7 +127,7 @@ class LedgerMcpServer
       description: "Personal finance ledger with accounts, categories and transactions",
       instructions: instructions
     )
-    define_read_tools(server)
+    define_read_tools(server) if @allow_read
     define_write_tools(server) if @allow_write
     server
   end
@@ -134,13 +135,22 @@ class LedgerMcpServer
   private
 
   def instructions
-    text = <<~TEXT
-      Ledger 是用户的个人记账系统。先调用 get_context 获取账户、分类和今天日期；
-      写交易前先用 get_accounts 确认 account_id，用 get_context 确认 category_id 与分类类型匹配。
-      金额始终传正数，交易类型决定收入/支出方向；日期使用 YYYY-MM-DD。
-      不得声称已完成工具未成功返回的操作。
-      调用任何写入工具前，必须先向用户说明将写入的账户、金额、分类和日期，并获得用户明确确认。
-    TEXT
+    text = if @allow_read
+      <<~TEXT
+        Ledger 是用户的个人记账系统。先调用 get_context 获取账户、分类和今天日期；
+        写交易前先用 get_accounts 确认 account_id，用 get_context 确认 category_id 与分类类型匹配。
+        金额始终传正数，交易类型决定收入/支出方向；日期使用 YYYY-MM-DD。
+        不得声称已完成工具未成功返回的操作。
+        调用任何写入工具前，必须先向用户说明将写入的账户、金额、分类和日期，并获得用户明确确认。
+      TEXT
+    else
+      <<~TEXT
+        Ledger 是用户的个人记账系统。当前 Token 没有读取权限，只能使用写入工具。
+        金额始终传正数，交易类型决定收入/支出方向；日期使用 YYYY-MM-DD。
+        不得声称已完成工具未成功返回的操作。
+        调用任何写入工具前，必须先向用户说明将写入的账户、金额、分类和日期，并获得用户明确确认。
+      TEXT
+    end
     return text unless @allow_write
 
     text + "create_transaction 每次重试都必须复用同一个 idempotency_key；修改前先读取当前交易。"
