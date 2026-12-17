@@ -144,6 +144,7 @@ Rails.application.routes.draw do
       post "external/transactions", to: "external#transactions"
 
       namespace :agent do
+        get "token", to: "token#show"
         get "context", to: "context#show"
         resources :accounts, only: :index
         resources :transactions, only: [ :index, :show, :create, :update ]

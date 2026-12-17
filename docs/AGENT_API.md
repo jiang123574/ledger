@@ -239,7 +239,45 @@ curl -X POST http://127.0.0.1:3000/api/v1/agent/transactions \
 
 ## 5. MCP server
 
-### 5.1 启动前提
+### 5.1 远程 HTTP（NAS / Docker Compose）
+
+`docker-compose.yml` 中的 `mcp` 服务使用与 Ledger 相同的镜像，只运行一个轻量、无状态的 Streamable HTTP MCP 进程，通过内网 `http://app:3000` 调用 Agent API，不直接访问数据库。
+
+```bash
+# 在 NAS 的 ledger 项目目录中；只改 .env 后重建 mcp 即可
+docker compose up -d mcp
+curl http://127.0.0.1:4001/health
+```
+
+默认宿主端口为 `4001`（容器内 `3001`），MCP 端点为 `http://<NAS-IP>:4001/mcp`。相关 `.env` 配置：
+
+| 变量 | 默认值 | 说明 |
+|------|--------|------|
+| `LEDGER_MCP_HOST_PORT` | `4001` | NAS 宿主机监听端口 |
+| `LEDGER_MCP_ALLOWED_HOSTS` | 空 | 允许的 `Host`，逗号分隔、不带端口；通过 NAS IP / 域名访问时必须填写，如 `192.168.8.117,ledger.lan`，否则 MCP 请求会被 DNS rebinding 防护拒绝 |
+| `LEDGER_MCP_ALLOW_WRITE` | `0` | 全局写开关；设为 `1` / `true` / `yes` 后，拥有 `write` 权限的 Token 才会注册写工具 |
+
+`/health` 不需要 Token。`/mcp` 每个请求都要带 `Authorization: Bearer <Agent API Token>`；MCP 进程会向 Agent API 校验 Token，并按 Token 的 `read` / `write` scope 与 `LEDGER_MCP_ALLOW_WRITE` 的交集决定暴露哪些工具。撤销 Token 后，工具调用仍由 Agent API 实时拒绝。服务不记录明文 Token。
+
+Streamable HTTP 客户端配置示例：
+
+```json
+{
+  "mcpServers": {
+    "ledger": {
+      "type": "streamable-http",
+      "url": "http://192.168.8.117:4001/mcp",
+      "headers": {
+        "Authorization": "Bearer lag_你的Token"
+      }
+    }
+  }
+}
+```
+
+客户端字段名因产品而异；Token 请放在客户端的安全凭据配置中，不要提交进仓库。MCP 服务为无状态模式，不启用浏览器 Origin 访问。默认只适合家庭内网直连；如需跨公网使用，应在前方配置 HTTPS 反向代理、访问控制和防火墙，不要把明文 HTTP 端口直接映射到公网。
+
+### 5.2 stdio 启动前提
 
 1. 完成 `bundle install` 与数据库迁移。
 2. 启动 Ledger：`bin/rails server -b 127.0.0.1 -p 3000`（远程接入时自行配置 TLS 与网络边界）。
@@ -255,7 +293,7 @@ curl -X POST http://127.0.0.1:3000/api/v1/agent/transactions \
 
 安全默认：即使 Token 有 `write` 权限，未设置 `LEDGER_MCP_ALLOW_WRITE` 时 MCP 也不会暴露 `create_transaction` 和 `update_transaction`。
 
-### 5.2 客户端配置示例
+### 5.3 stdio 客户端配置示例
 
 ```json
 {
@@ -274,7 +312,7 @@ curl -X POST http://127.0.0.1:3000/api/v1/agent/transactions \
 
 也可用 `bundle exec ruby bin/ledger-mcp.rb` 启动；直接使用脚本时请填项目的绝对路径，并将 Token 放入客户端的安全环境变量配置，不要硬编码进仓库。启动脚本会优先使用项目约定的 `$HOME/.rbenv/versions/3.3.10/bin/ruby`，避免 MCP 客户端的精简 PATH 选错 Ruby；可用 `LEDGER_RUBY` 覆盖解释器路径。
 
-### 5.3 暴露的工具
+### 5.4 暴露的工具
 
 | MCP 工具 | 权限 | 对应 API |
 |---------|------|----------|
@@ -305,5 +343,6 @@ bundle exec rspec \
   spec/models/agent_api_idempotency_key_spec.rb \
   spec/requests/api/v1/agent_spec.rb \
   spec/requests/rack_attack_spec.rb \
-  spec/lib/ledger_mcp_server_spec.rb
+  spec/lib/ledger_mcp_server_spec.rb \
+  spec/lib/ledger_mcp_http_app_spec.rb
 ```

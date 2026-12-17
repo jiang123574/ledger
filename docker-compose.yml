@@ -40,6 +40,29 @@ services:
     volumes:
       - app_storage:/rails/storage
 
+  mcp:
+    image: ghcr.io/jiang123574/ledger:latest
+    pull_policy: always
+    entrypoint: []
+    command: bundle exec puma -C config/mcp-puma.rb config/mcp.ru
+    ports:
+      - "${LEDGER_MCP_HOST_PORT:-4001}:3001"
+    environment:
+      RAILS_ENV: production
+      LEDGER_BASE_URL: http://app:3000
+      LEDGER_MCP_PORT: "3001"
+      LEDGER_MCP_ALLOW_WRITE: ${LEDGER_MCP_ALLOW_WRITE:-0}
+      LEDGER_MCP_ALLOWED_HOSTS: ${LEDGER_MCP_ALLOWED_HOSTS:-}
+      TZ: Asia/Shanghai
+    depends_on:
+      - app
+    healthcheck:
+      test: ["CMD", "ruby", "-rnet/http", "-ruri", "-e", "exit(Net::HTTP.get_response(URI('http://127.0.0.1:3001/health')).is_a?(Net::HTTPSuccess) ? 0 : 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
 volumes:
   postgres_data:
   app_storage:
