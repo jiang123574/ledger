@@ -299,8 +299,8 @@ class LedgerMcpServer
           description: "新分类 ID；null 表示清除分类，必须与交易类型匹配"
         },
         name: { type: "string", minLength: 1, maxLength: 200, description: "新交易名称" },
-        note: { type: "string", maxLength: 2000, description: "新备注" },
-        notes: { type: "string", maxLength: 2000, description: "新备注（与 note 二选一）" }
+        note: { type: [ "string", "null" ], maxLength: 2000, description: "新备注；null 表示清除备注" },
+        notes: { type: [ "string", "null" ], maxLength: 2000, description: "新备注；null 表示清除备注（与 note 二选一）" }
       },
       required: [ "id" ],
       additionalProperties: false
@@ -315,7 +315,7 @@ class LedgerMcpServer
       error_response_from_api(response.status, response.body)
     end
   rescue ApiClient::ConnectionError
-    error_response("api_unavailable", "无法连接 Ledger API，请确认服务已启动且 LEDGER_API_URL 配置正确")
+    error_response("api_unavailable", "无法连接 Ledger API，请确认服务已启动且 LEDGER_BASE_URL 配置正确")
   end
 
   def success_response(payload)

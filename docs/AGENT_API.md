@@ -93,7 +93,7 @@ Authorization: Bearer lag_你的Token
 | 参数 | 说明 |
 |------|------|
 | `account_id` | 可见账户 ID；不存在或隐藏账户返回 404 `account_not_found` |
-| `category_id` | 分类 ID；会包含该分类的所有子分类。分类不存在返回 404 `category_not_found` |
+| `category_id` | 分类 ID；会包含该分类的所有子分类。查询过滤中分类不存在返回 404 `category_not_found` |
 | `type` | `income` 或 `expense` |
 | `start_date` / `end_date` | `YYYY-MM-DD`，均为闭区间；不能 `start_date > end_date` |
 | `q` | 在名称和备注中模糊搜索，最多 100 个字符 |
@@ -102,6 +102,7 @@ Authorization: Bearer lag_你的Token
 
 结果按日期倒序。转账记录可以读取，`transfer` 为 `true`；写入接口不允许修改转账。
 超过数据库整数范围或字段上限的 ID、过滤值返回 `422 invalid_request`；详情和更新路径中超出范围的 ID 按不存在处理，返回 `404 transaction_not_found`。
+查询过滤中 `account_id` / `category_id` 不存在返回 404；创建或更新请求体引用不存在的分类返回 `422 category_not_found`。
 
 ```json
 {
@@ -212,11 +213,12 @@ curl -X POST http://127.0.0.1:3000/api/v1/agent/transactions \
 | 401 | `unauthorized` | 缺少、格式错误、无效、已撤销或已过期的 Token |
 | 403 | `insufficient_scope` | Token 缺少 `read` 或 `write` |
 | 413 | `payload_too_large` | JSON 请求体超过 16KB |
-| 404 | `account_not_found` / `category_not_found` / `transaction_not_found` | 资源不存在或不可见 |
+| 404 | `account_not_found` / `category_not_found` / `transaction_not_found` | 路径或查询过滤引用的资源不存在或不可见 |
 | 404 | `not_found` | 其他记录未找到 |
 | 409 | `idempotency_conflict` / `idempotency_in_progress` | 同键不同内容 / 同键原请求尚未完成 |
 | 415 | `unsupported_media_type` | 写请求不是 `application/json` |
 | 422 | `invalid_request` | 字段、参数或查询参数不合法 |
+| 422 | `category_not_found` | 创建或更新请求体引用了不存在的分类 |
 | 422 | `validation_error` | 模型校验失败 |
 | 422 | `unsupported_transaction` | 尝试修改转账等不支持的类型 |
 | 400 | `missing_idempotency_key` / `invalid_idempotency_key` | 缺少或非法幂等键 |
@@ -284,6 +286,7 @@ curl -X POST http://127.0.0.1:3000/api/v1/agent/transactions \
 | `update_transaction` | `read` + `write` + 写开关 | `PATCH /transactions/:id` |
 
 - 工具结果同时返回文本 JSON 和 `structuredContent`；API 错误映射为 MCP `isError: true`，保留 `success: false`、`error.code`、`message`、`details`。
+- `update_transaction` 支持 `category_id: null` 清除分类，`note: null` 或 `notes: null` 清除备注。
 - MCP server 连接不上 API 时返回 `api_unavailable` 和固定排查提示，不回显底层网络错误，也不会假装写入成功。
 - 工具描述要求 AI 在任何写入前说明账户、金额、分类和日期并获得用户确认；创建重试必须复用同一个 `idempotency_key`。MCP 协议本身不能代替用户确认，客户端仍应启用写入审批。
 - 当前不提供删除、批量修改、转账、投资/估值、账户/预算/分类管理工具。

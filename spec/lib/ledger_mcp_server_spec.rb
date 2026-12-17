@@ -229,6 +229,18 @@ RSpec.describe LedgerMcpServer do
         { category_id: nil, name: "调整后的名称", note: "补充备注" }
       ] ])
     end
+
+    it "clears a note with explicit null for either alias" do
+      note_result = call_tool(build_server, "update_transaction", { id: 42, note: nil })
+      notes_result = call_tool(build_server, "update_transaction", { id: 42, notes: nil }, id: 2)
+
+      expect(note_result.dig("result", "isError")).to be(false)
+      expect(notes_result.dig("result", "isError")).to be(false)
+      expect(client.calls).to eq([
+        [ :patch, "/api/v1/agent/transactions/42", { note: nil } ],
+        [ :patch, "/api/v1/agent/transactions/42", { notes: nil } ]
+      ])
+    end
   end
 
   describe "error mapping" do
@@ -268,7 +280,7 @@ RSpec.describe LedgerMcpServer do
 
       expect(result["isError"]).to be(true)
       expect(result.dig("structuredContent", "error", "code")).to eq("api_unavailable")
-      expect(result.dig("structuredContent", "error", "message")).to eq("无法连接 Ledger API，请确认服务已启动且 LEDGER_API_URL 配置正确")
+      expect(result.dig("structuredContent", "error", "message")).to eq("无法连接 Ledger API，请确认服务已启动且 LEDGER_BASE_URL 配置正确")
       expect(result.dig("structuredContent", "error", "message")).not_to include("connection refused")
     end
   end
