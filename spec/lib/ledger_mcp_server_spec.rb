@@ -120,6 +120,18 @@ RSpec.describe LedgerMcpServer do
       end
     end
 
+    it "documents funding_account_id as the account that actually pays for an expense" do
+      server = build_server(allow_write: true)
+      tools = rpc(server, "tools/list").dig("result", "tools")
+      create_tool = tools.find { |tool| tool["name"] == "create_transaction" }
+      funding_property = create_tool.dig("inputSchema", "properties", "funding_account_id")
+
+      expect(create_tool["description"]).to include("funding_account_id")
+      expect(funding_property).to include("type" => "integer", "minimum" => 1)
+      expect(funding_property["description"]).to include("实际出款账户", "仅 expense")
+      expect(server.instructions).to include("funding_account_id")
+    end
+
     it "does not expose write tools when writes are disabled" do
       response = call_tool(build_server, "create_transaction", {})
 
@@ -189,6 +201,7 @@ RSpec.describe LedgerMcpServer do
         type: "expense",
         amount: "12.30",
         account_id: 2,
+        funding_account_id: 9,
         category_id: 3,
         date: "2026-12-17",
         name: "午餐",
@@ -204,6 +217,7 @@ RSpec.describe LedgerMcpServer do
           type: "expense",
           amount: "12.30",
           account_id: 2,
+          funding_account_id: 9,
           category_id: 3,
           date: "2026-12-17",
           name: "午餐",

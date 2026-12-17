@@ -87,7 +87,7 @@ class LedgerMcpServer
     end
   end
 
-  VERSION = "1.0.0"
+  VERSION = "1.1.0"
 
   READ_ANNOTATIONS = {
     read_only_hint: true,
@@ -139,6 +139,8 @@ class LedgerMcpServer
       <<~TEXT
         Ledger 是用户的个人记账系统。先调用 get_context 获取账户、分类和今天日期；
         写交易前先用 get_accounts 确认 account_id，用 get_context 确认 category_id 与分类类型匹配。
+        若 expense 由另一个资金账户实际出款，必须传 funding_account_id；account_id 是记账/消费账户，
+        funding_account_id 是实际出款账户（仅 expense、两者不同且同币种）。
         金额始终传正数，交易类型决定收入/支出方向；日期使用 YYYY-MM-DD。
         不得声称已完成工具未成功返回的操作。
         调用任何写入工具前，必须先向用户说明将写入的账户、金额、分类和日期，并获得用户明确确认。
@@ -210,12 +212,15 @@ class LedgerMcpServer
     define_tool(
       server,
       name: "create_transaction",
-      description: "创建一笔收入或支出。写入前必须获得用户确认；重试同一操作时复用同一个 idempotency_key。",
+      description: "创建一笔收入或支出。若 expense 的实际出款账户与记账账户不同，传 funding_account_id，" \
+                   "同一事务自动补记资金来源转账。写入前必须获得用户确认；重试同一操作时复用同一个 idempotency_key。",
       input_schema: create_transaction_schema,
       annotations: WRITE_ANNOTATIONS
     ) do |args|
       idempotency_key = args.fetch(:idempotency_key).to_s
-      body = args.slice(:type, :amount, :account_id, :category_id, :date, :name, :note, :notes, :currency)
+      body = args.slice(
+        :type, :amount, :account_id, :funding_account_id, :category_id, :date, :name, :note, :notes, :currency
+      )
       call_api do
         @client.post(
           "/api/v1/agent/transactions",
@@ -287,6 +292,11 @@ class LedgerMcpServer
           description: "正数金额，最多两位小数；大额或需精确小数建议传字符串"
         },
         account_id: { type: "integer", minimum: 1, description: "账户 ID" },
+        funding_account_id: {
+          type: "integer",
+          minimum: 1,
+          description: "实际出款账户 ID；仅 expense 使用，必须与 account_id 不同且币种一致"
+        },
         category_id: { type: "integer", minimum: 1, description: "分类 ID，类型须与交易类型一致" },
         date: { type: "string", description: "交易日期，YYYY-MM-DD" },
         name: { type: "string", maxLength: 200, description: "交易名称" },

@@ -191,6 +191,16 @@ RSpec.describe EntryCreationService, type: :service do
       expect(out_entry.transfer_id).to eq(in_entry.transfer_id)
     end
 
+    it 'keeps the correct signs when amount is a string' do
+      described_class.create_transfer(
+        from_account_id: account.id, to_account_id: another_account.id,
+        amount: "100.50", date: Date.current
+      )
+
+      expect(Entry.find_by(account: account, amount: BigDecimal("-100.50"))).to be_present
+      expect(Entry.find_by(account: another_account, amount: BigDecimal("100.50"))).to be_present
+    end
+
     it 'creates transfer with note' do
       described_class.create_transfer(
         from_account_id: account.id, to_account_id: another_account.id,
@@ -309,6 +319,30 @@ RSpec.describe EntryCreationService, type: :service do
       expect(refund_entry.amount).to eq(100)
       expect(refund_entry.entryable.is_refund).to be true
       expect(refund_entry.entryable.refund_of_entry_id).to eq(original_entry.id)
+    end
+
+    it 'accepts a string amount and keeps both transfer and expense signs correct' do
+      _, expense_entry = described_class.create_with_funding_transfer(
+        funding_account_id: funding_account.id,
+        destination_account_id: destination_account.id,
+        amount: '100.50', date: Date.current, category_id: category.id
+      )
+
+      transfer_out = Entry.find_by!(account: funding_account, transfer_id: expense_entry.parent_entry.transfer_id)
+      expect(transfer_out.amount).to eq(BigDecimal('-100.50'))
+      expect(expense_entry.parent_entry.amount).to eq(BigDecimal('-100.50'))
+      expect(expense_entry.amount).to eq(BigDecimal('-100.50'))
+    end
+
+    it 'uses an explicit expense name without renaming the funding transfer' do
+      _, expense_entry = described_class.create_with_funding_transfer(
+        funding_account_id: funding_account.id,
+        destination_account_id: destination_account.id,
+        amount: 100, date: Date.current, note: '日常补货', name: '买咖啡胶囊'
+      )
+
+      expect(expense_entry.name).to eq('买咖啡胶囊')
+      expect(expense_entry.parent_entry.name).to include('自动补记资金来源')
     end
   end
 
