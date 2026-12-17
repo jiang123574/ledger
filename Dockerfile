@@ -109,6 +109,7 @@ RUN rm -rf .git .github .vscode .idea && \
     rm -rf script/ && \
     rm -rf node_modules && \
     find lib/tasks -name "*.rake" ! -name "import_pixiu.rake" ! -name "budgets.rake" ! -name "backfill_is_refund.rake" ! -name "agent_api.rake" -delete && \
+    test -f lib/tasks/agent_api.rake && \
     find . -name "*.swp" -delete && \
     find . -name "*.swo" -delete && \
     find . -name "*~" -delete && \
