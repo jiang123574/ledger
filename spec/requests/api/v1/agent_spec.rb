@@ -634,6 +634,169 @@ RSpec.describe "Agent API", type: :request do
       expect(AgentApiAuditLog.where(request_id: request.request_id)).to be_empty
     end
 
+    context "with funding_account_id" do
+      let!(:funding_account) do
+        create(:account, name: "工资卡", initial_balance: 1000, currency: "CNY", sort_order: 4)
+      end
+      let!(:spending_account) do
+        create(:account, name: "支付宝消费", initial_balance: 0, currency: "CNY", sort_order: 5)
+      end
+      let(:foreign_account) do
+        create(:account, name: "美元账户", initial_balance: 0, currency: "USD", sort_order: 6)
+      end
+      let(:funding_payload) do
+        {
+          type: "expense",
+          amount: "111.00",
+          account_id: spending_account.id,
+          funding_account_id: funding_account.id,
+          category_id: expense_category.id,
+          date: Date.current.iso8601,
+          name: "买咖啡胶囊",
+          note: "日常补货"
+        }
+      end
+
+      it "creates the actual expense plus its funding transfer and returns refreshed balances" do
+        key = SecureRandom.uuid
+
+        expect {
+          create_transaction(funding_payload, key: key)
+        }.to change(Entry, :count).by(3)
+          .and change(AgentApiIdempotencyKey, :count).by(1)
+          .and change(AgentApiAuditLog, :count).by(1)
+
+        expect(response).to have_http_status(:created)
+        transaction = parsed.fetch("transaction")
+        expect(transaction).to include(
+          "name" => "买咖啡胶囊",
+          "amount" => "111.00",
+          "signed_amount" => "-111.00",
+          "type" => "expense"
+        )
+        expect(transaction.dig("account", "id")).to eq(spending_account.id)
+
+        transfer = parsed.fetch("funding_transfer")
+        transfer_out = Entry.find(transfer.fetch("transfer_out_entry_id"))
+        transfer_in = Entry.find(transfer.fetch("transfer_in_entry_id"))
+        expect(transfer.fetch("transfer_id")).to be_present
+        expect(transfer_out).to have_attributes(
+          account_id: funding_account.id,
+          amount: BigDecimal("-111.00"),
+          transfer_id: transfer.fetch("transfer_id")
+        )
+        expect(transfer_in).to have_attributes(
+          account_id: spending_account.id,
+          amount: BigDecimal("111.00"),
+          transfer_id: transfer.fetch("transfer_id")
+        )
+
+        expense = Entry.find(transaction.fetch("id"))
+        expect(expense.amount).to eq(BigDecimal("-111.00"))
+        expect(expense.parent_entry_id).to eq(transfer_out.id)
+        expect(expense.transfer_id).to be_nil
+        expect(transfer.dig("from_account", "id")).to eq(funding_account.id)
+        expect(transfer.dig("from_account", "balance")).to eq("889.00")
+        expect(transfer.dig("to_account", "id")).to eq(spending_account.id)
+        expect(transfer.dig("to_account", "balance")).to eq("0.00")
+
+        audit = AgentApiAuditLog.order(:id).last
+        expect(audit.metadata).to include(
+          "account_id" => spending_account.id,
+          "funding_account_id" => funding_account.id,
+          "funding_transfer_id" => transfer.fetch("transfer_id"),
+          "funding_transfer_out_entry_id" => transfer_out.id,
+          "funding_transfer_in_entry_id" => transfer_in.id
+        )
+      end
+
+      it "counts only the actual expense against budgets" do
+        single_budget = SingleBudget.create!(
+          name: "咖啡预算",
+          start_date: Date.current.beginning_of_month,
+          end_date: Date.current.end_of_month,
+          status: "active",
+          total_amount: 0
+        )
+        budget_item = BudgetItem.create!(
+          single_budget: single_budget,
+          category: expense_category,
+          name: "咖啡",
+          amount: 500
+        )
+        BudgetItem.refresh_for_category(expense_category.id)
+        before_spent = budget_item.reload.spent_amount
+
+        create_transaction(funding_payload)
+
+        expect(response).to have_http_status(:created)
+        expect(budget_item.reload.spent_amount - before_spent).to eq(BigDecimal("111.00"))
+      end
+
+      it "replays a composite create without duplicating entries and conflicts on changed funding" do
+        key = SecureRandom.uuid
+        create_transaction(funding_payload, key: key)
+        expect(response).to have_http_status(:created)
+        first_body = JSON.parse(response.body)
+
+        expect {
+          create_transaction(funding_payload, key: key)
+        }.not_to change { [ Entry.count, AgentApiIdempotencyKey.count, AgentApiAuditLog.count ] }
+        expect(response).to have_http_status(:created)
+        expect(response.headers["Idempotency-Replayed"]).to eq("true")
+        expect(JSON.parse(response.body)).to eq(first_body)
+
+        changed = funding_payload.merge(funding_account_id: other_account.id)
+        expect {
+          create_transaction(changed, key: key)
+        }.not_to change(Entry, :count)
+        expect(response).to have_http_status(:conflict)
+        expect(parsed.dig("error", "code")).to eq("idempotency_conflict")
+      end
+
+      it "rejects invalid funding_account_id values without side effects" do
+        cases = [
+          [ funding_payload.merge(funding_account_id: spending_account.id), 422 ],
+          [ funding_payload.merge(funding_account_id: foreign_account.id), 422 ],
+          [ funding_payload.merge(funding_account_id: hidden_account.id), 404 ],
+          [ funding_payload.merge(funding_account_id: 9_999_999), 404 ],
+          [ funding_payload.merge(funding_account_id: 10**30), 422 ],
+          [ funding_payload.merge(funding_account_id: "abc"), 422 ],
+          [ funding_payload.merge(funding_account_id: 0), 422 ],
+          [ funding_payload.merge(type: "income", category_id: nil), 422 ]
+        ]
+
+        cases.each do |payload, status|
+          expect {
+            create_transaction(payload, key: SecureRandom.uuid)
+          }.not_to change { [ Entry.count, AgentApiIdempotencyKey.count, AgentApiAuditLog.count ] }
+
+          expect(response.status).to eq(status), "expected #{status}, got #{response.status}: #{response.body}"
+          expect(parsed.dig("error", "details").to_s).to include("funding_account_id")
+        end
+      end
+
+      it "rolls back entries, idempotency record, and audit when composite persistence fails" do
+        payload = funding_payload
+        key = SecureRandom.uuid
+        created_entries = 0
+        allow(Entry).to receive(:create!).and_wrap_original do |original, **attributes|
+          created_entries += 1
+          raise ActiveRecord::RecordInvalid.new(Entry.new) if created_entries == 3
+
+          original.call(**attributes)
+        end
+
+        expect {
+          create_transaction(payload, key: key)
+        }.not_to change { [ Entry.count, AgentApiIdempotencyKey.count, AgentApiAuditLog.count ] }
+
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(parsed.dig("error", "code")).to eq("validation_error")
+        expect(AgentApiIdempotencyKey.where(key: key)).to be_empty
+      end
+    end
+
     it "rejects unknown fields and invalid amount/date/category/account values" do
       cases = [
         [ valid_expense.merge(unexpected: 1), "unexpected" ],

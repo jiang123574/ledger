@@ -1,6 +1,6 @@
 module AgentApi
   class TransactionCreator
-    ALLOWED_FIELDS = %w[type amount account_id category_id date name note notes currency].freeze
+    ALLOWED_FIELDS = %w[type amount account_id funding_account_id category_id date name note notes currency].freeze
     MAX_AMOUNT = BigDecimal("1000000000000")
 
     def initialize(token:, payload:, idempotency_key:, request_id:, request_ip:, user_agent:)
@@ -54,12 +54,14 @@ module AgentApi
     def validated_attributes
       type = validate_type!
       account = find_account!
+      funding_account = find_funding_account!(type, account)
       category = find_category!(type)
 
       {
         type: type,
         amount: validate_amount!,
         account_id: account.id,
+        funding_account_id: funding_account&.id,
         category_id: category&.id,
         date: validate_date!,
         name: validate_name!,
@@ -88,6 +90,30 @@ module AgentApi
         status: 404,
         details: [ "account_id: #{account_id}" ]
       )
+    end
+
+    def find_funding_account!(type, account)
+      raw_funding_id = @payload["funding_account_id"]
+      return if raw_funding_id.nil?
+
+      invalid!("funding_account_id", "仅 expense 交易支持") unless type == "expense"
+
+      funding_account_id = parse_positive_integer!(raw_funding_id, "funding_account_id")
+      funding_account = Account.visible.find_by(id: funding_account_id)
+      unless funding_account
+        raise Error.new(
+          "account_not_found",
+          "找不到指定账户",
+          status: 404,
+          details: [ "funding_account_id: #{funding_account_id}" ]
+        )
+      end
+
+      invalid!("funding_account_id", "不能与 account_id 相同") if funding_account.id == account.id
+      if funding_account.currency != account.currency
+        invalid!("funding_account_id", "对应账户币种必须与 account_id 对应账户一致")
+      end
+      funding_account
     end
 
     def find_category!(type)
@@ -195,18 +221,9 @@ module AgentApi
           response_body: {}
         )
 
-        entry = EntryCreationService.create_regular(
-          type: attributes[:type].upcase,
-          account_id: attributes[:account_id],
-          amount: attributes[:amount],
-          date: attributes[:date],
-          currency: attributes[:currency],
-          note: attributes[:notes],
-          name: attributes[:name],
-          category_id: attributes[:category_id]
-        )
-
+        entry, funding_transfer = create_entry(attributes)
         response_body = { success: true, transaction: Serializer.transaction(entry) }
+        response_body[:funding_transfer] = funding_transfer if funding_transfer
         idempotency.update!(
           response_status: 201,
           response_body: response_body,
@@ -220,11 +237,55 @@ module AgentApi
           resource_type: "Entry",
           resource_id: entry.id,
           request_id: @request_id,
-          metadata: audit_metadata(attributes, entry)
+          metadata: audit_metadata(attributes, entry, funding_transfer)
         )
       end
 
       { status: 201, body: response_body, replayed: false }
+    end
+
+    def create_entry(attributes)
+      unless attributes[:funding_account_id]
+        return [
+          EntryCreationService.create_regular(
+            type: attributes[:type].upcase,
+            account_id: attributes[:account_id],
+            amount: attributes[:amount],
+            date: attributes[:date],
+            currency: attributes[:currency],
+            note: attributes[:notes],
+            name: attributes[:name],
+            category_id: attributes[:category_id]
+          ),
+          nil
+        ]
+      end
+
+      transfer_in, entry = EntryCreationService.create_with_funding_transfer(
+        funding_account_id: attributes[:funding_account_id],
+        destination_account_id: attributes[:account_id],
+        amount: attributes[:amount],
+        date: attributes[:date],
+        currency: attributes[:currency],
+        note: attributes[:notes],
+        category_id: attributes[:category_id],
+        name: attributes[:name]
+      )
+      transfer_out = Entry.find(entry.parent_entry_id)
+      balances = Serializer.accounts(
+        Account.where(id: [ attributes[:funding_account_id], attributes[:account_id] ])
+      ).index_by { |row| row[:id] }
+
+      [
+        entry,
+        {
+          transfer_id: transfer_out.transfer_id,
+          transfer_out_entry_id: transfer_out.id,
+          transfer_in_entry_id: transfer_in.id,
+          from_account: balances.fetch(attributes[:funding_account_id]),
+          to_account: balances.fetch(attributes[:account_id])
+        }
+      ]
     end
 
     def replay(record, fingerprint)
@@ -246,8 +307,8 @@ module AgentApi
       { status: record.response_status, body: record.response_body, replayed: true }
     end
 
-    def audit_metadata(attributes, entry)
-      {
+    def audit_metadata(attributes, entry, funding_transfer = nil)
+      metadata = {
         "account_id" => entry.account_id,
         "type" => attributes[:type],
         "category_id" => attributes[:category_id],
@@ -260,6 +321,14 @@ module AgentApi
         "request_ip" => @request_ip,
         "user_agent" => @user_agent
       }
+      return metadata unless funding_transfer
+
+      metadata.merge(
+        "funding_account_id" => attributes[:funding_account_id],
+        "funding_transfer_id" => funding_transfer[:transfer_id],
+        "funding_transfer_out_entry_id" => funding_transfer[:transfer_out_entry_id],
+        "funding_transfer_in_entry_id" => funding_transfer[:transfer_in_entry_id]
+      )
     end
 
     def required_value(key)

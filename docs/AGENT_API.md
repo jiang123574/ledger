@@ -158,7 +158,8 @@ curl -X POST http://127.0.0.1:3000/api/v1/agent/transactions \
 |------|------|------|
 | `type` | 是 | `income` 或 `expense` |
 | `amount` | 是 | 正数，最多两位小数，最大 `1000000000000`；支持数字或十进制字符串 |
-| `account_id` | 是 | 可见账户 ID |
+| `account_id` | 是 | 记账账户 ID（消费时是支付通道/消费账户，收入时是收款账户） |
+| `funding_account_id` | 否 | 实际出款账户 ID；仅 `expense` 可用，必须与 `account_id` 不同且币种一致。提供时同一事务内先创建“资金账户 → 记账账户”的转账，再创建实际支出 |
 | `date` | 是 | `YYYY-MM-DD` |
 | `category_id` | 否 | 分类 ID，且分类类型必须与 `type` 一致；可传 `null` |
 | `name` | 否 | 最多 200 字符；为空时回退到备注或默认名称 |
@@ -167,9 +168,12 @@ curl -X POST http://127.0.0.1:3000/api/v1/agent/transactions \
 
 行为约束：
 
-- 只创建普通收入/支出交易，不支持转账、投资、估值、退款关联或删除。
+- 默认只创建普通收入/支出交易；提供 `funding_account_id` 时为支出自动补记资金来源转账，不支持收入/独立转账、投资、估值、退款关联或删除。
 - 幂等键按 Token 隔离，成功记录保留 7 天；过期后同一键可重新使用。同键不同请求内容返回 `409 idempotency_conflict`；同键失败请求不会占用幂等键，修正后可用同一键重试。
-- 写入与审计日志、幂等记录在同一数据库事务中；失败时整体回滚。
+- 幂等键覆盖整组操作，包含 `funding_account_id`；重放时不会重复创建转账或支出。
+- 全部 Entry、幂等记录与审计日志在同一数据库事务中；任一步失败时整体回滚。
+- 带 `funding_account_id` 的响应额外包含 `funding_transfer`：`transfer_id`、`transfer_out_entry_id`（资金账户转出）、`transfer_in_entry_id`（记账账户转入）以及 `from_account` / `to_account` 的 ID、名称和写入后的最新余额。未提供该字段时响应结构不变。
+- 审计元数据额外记录 `funding_account_id`、`funding_transfer_id`、`funding_transfer_out_entry_id`、`funding_transfer_in_entry_id`。
 
 ### 2.6 修改交易
 
@@ -324,10 +328,11 @@ Streamable HTTP 客户端配置示例：
 | `update_transaction` | `read` + `write` + 写开关 | `PATCH /transactions/:id` |
 
 - 工具结果同时返回文本 JSON 和 `structuredContent`；API 错误映射为 MCP `isError: true`，保留 `success: false`、`error.code`、`message`、`details`。
+- `create_transaction` 支持可选 `funding_account_id`：当用户说明实际出款账户与记账账户不同时传入，工具描述明确区分 `account_id`（记账/消费账户）与 `funding_account_id`（实际出款账户），并返回新增的两条转账记录与账户最新余额。
 - `update_transaction` 支持 `category_id: null` 清除分类，`note: null` 或 `notes: null` 清除备注。
 - MCP server 连接不上 API 时返回 `api_unavailable` 和固定排查提示，不回显底层网络错误，也不会假装写入成功。
 - 工具描述要求 AI 在任何写入前说明账户、金额、分类和日期并获得用户确认；创建重试必须复用同一个 `idempotency_key`。MCP 协议本身不能代替用户确认，客户端仍应启用写入审批。
-- 当前不提供删除、批量修改、转账、投资/估值、账户/预算/分类管理工具。
+- 当前不提供删除、批量修改、独立转账、投资/估值、账户/预算/分类管理工具；仅支出可在 `create_transaction` 中自动补记资金来源转账。
 
 ## 6. 手工验证
 

@@ -54,6 +54,7 @@ class EntryCreationService
 
   # 创建转账 Entry 对（转出 + 转入）
   def self.create_transfer(from_account_id:, to_account_id:, amount:, date:, currency: "CNY", note: nil)
+    amount = amount.to_d
     from_account = Account.find(from_account_id)
     to_account = Account.find(to_account_id)
 
@@ -96,7 +97,8 @@ class EntryCreationService
   # 创建带资金来源转账的支出/退款（先从资金来源账户转账到消费账户，再创建交易）
   def self.create_with_funding_transfer(funding_account_id:, destination_account_id:,
                                          amount:, date:, currency: "CNY", note: nil, category_id: nil,
-                                         is_refund: false, refund_of_entry_id: nil)
+                                         is_refund: false, refund_of_entry_id: nil, name: nil)
+    amount = amount.to_d
     source_account = Account.find(funding_account_id)
     destination_account = Account.find(destination_account_id)
 
@@ -156,8 +158,8 @@ class EntryCreationService
       expense_entry = Entry.create!(
         account_id: destination_account.id,
         date: date,
-        name: note.presence || "支出 #{amount}",
-        amount: is_refund ? amount.to_d : -amount.to_d,
+        name: name.presence || note.presence || "支出 #{amount}",
+        amount: is_refund ? amount : -amount,
         currency: currency,
         notes: note,
         entryable: expense_entryable,
