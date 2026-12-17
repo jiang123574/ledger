@@ -49,6 +49,9 @@ gem "kaminari"
 # Rate limiting for API protection
 gem "rack-attack"
 
+# MCP SDK for the local stdio adapter
+gem "mcp", ">= 0.9.2"
+
 group :development, :test do
   # See https://guides.rubyonrails.org/debugging_rails_applications.html#debugging-with-the-debug-gem
   gem "debug", platforms: %i[ mri windows ]
@@ -70,8 +73,6 @@ group :development, :test do
   gem "flog", require: false
   gem "reek", require: false
 
-  # MCP SDK for Rubocop - patched for CVE-2026-33946
-  gem "mcp", ">= 0.9.2"
 end
 
 group :test do

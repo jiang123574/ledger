@@ -1,0 +1,19 @@
+#!/bin/sh
+# Launcher for the stdio MCP server. MCP clients often start tools with a
+# minimal PATH, so locate the project's Ruby 3.3.10 explicitly when available.
+set -eu
+
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+
+if [ -x "$HOME/.rbenv/versions/3.3.10/bin/ruby" ]; then
+  RUBY="${LEDGER_RUBY:-$HOME/.rbenv/versions/3.3.10/bin/ruby}"
+else
+  RUBY="${LEDGER_RUBY:-ruby}"
+fi
+
+export BUNDLE_GEMFILE="$ROOT/Gemfile"
+if [ -d "$ROOT/vendor/bundle" ]; then
+  export BUNDLE_PATH="$ROOT/vendor/bundle"
+fi
+
+exec "$RUBY" "$ROOT/bin/ledger-mcp.rb" "$@"

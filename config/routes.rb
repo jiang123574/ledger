@@ -142,6 +142,12 @@ Rails.application.routes.draw do
       get "external/context", to: "external#context"
       get "external/transactions", to: "external#transactions"
       post "external/transactions", to: "external#transactions"
+
+      namespace :agent do
+        get "context", to: "context#show"
+        resources :accounts, only: :index
+        resources :transactions, only: [ :index, :show, :create, :update ]
+      end
     end
     get "currency/rates", to: "currency#rates"
     post "vitals", to: "vitals#create"

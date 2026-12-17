@@ -17,7 +17,7 @@ class ApplicationController < ActionController::Base
   # 放开的端点：
   # - /up（健康检查）
   # - /manifest / /manifest.json（PWA）
-  # - /api/v1/external/*（使用独立 API Key 认证）
+  # - /api/v1/external/*、/api/v1/agent/*（使用独立 API Key / Token 认证）
   # - /login（登录页面）
   before_action :require_login
 
@@ -67,6 +67,7 @@ class ApplicationController < ActionController::Base
     request.path == "/up" ||
       request.path.start_with?("/manifest") ||
       request.path.start_with?("/api/v1/external/") ||
+      request.path.start_with?("/api/v1/agent/") ||
       request.path == login_path
   end
 end
