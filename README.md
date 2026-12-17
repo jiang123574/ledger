@@ -71,6 +71,11 @@ app/
 
 👉 **[AGENTS.md](./AGENTS.md)**
 
+API 与自动化接入：
+
+- **[API 文档](./docs/API.md)** — 页面级 API / External API
+- **[Agent API 与 MCP](./docs/AGENT_API.md)** — Token 权限、只读/记账接口、审计、幂等写入与 MCP server
+
 ## 环境变量
 
 ### 数据库配置

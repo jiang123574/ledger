@@ -17,7 +17,7 @@ class ApplicationController < ActionController::Base
   # 放开的端点：
   # - /up（健康检查）
   # - /manifest / /manifest.json（PWA）
-  # - /api/v1/external/*（使用独立 API Key 认证）
+  # - /api/v1/external/*（使用独立 API Key 认证）；/api/v1/agent/* 由 BaseController 自行跳过并走 Token 认证
   # - /login（登录页面）
   before_action :require_login
 

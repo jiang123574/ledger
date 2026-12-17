@@ -12,7 +12,7 @@ class EntryCreationService
   end
 
   # 创建普通收支 Entry
-  def self.create_regular(type:, account_id:, amount:, date:, currency: "CNY", note: nil, category_id: nil,
+  def self.create_regular(type:, account_id:, amount:, date:, currency: "CNY", note: nil, name: nil, category_id: nil,
                           is_refund: false, refund_of_entry_id: nil)
     kind = type.downcase
 
@@ -41,7 +41,7 @@ class EntryCreationService
       entry = Entry.create!(
         account_id: account_id,
         date: date,
-        name: note.presence || "#{type == 'INCOME' ? '收入' : '支出'} #{amount}",
+        name: name.presence || note.presence || "#{type == 'INCOME' ? '收入' : '支出'} #{amount}",
         amount: stored_amount,
         currency: currency,
         notes: note,

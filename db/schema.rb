@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_09_07_050000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_17_160000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -69,6 +69,49 @@ ActiveRecord::Schema[8.1].define(version: 2026_09_07_050000) do
     t.string "variation_digest", null: false
     t.index ["blob_id", "variation_digest"], name: "index_active_storage_variant_records_uniqueness", unique: true
     t.index ["blob_id"], name: "index_active_storage_variant_records_on_blob_id"
+  end
+
+  create_table "agent_api_audit_logs", force: :cascade do |t|
+    t.bigint "agent_api_token_id"
+    t.string "token_name", null: false
+    t.string "action", null: false
+    t.string "resource_type"
+    t.bigint "resource_id"
+    t.string "request_id"
+    t.jsonb "metadata", default: {}, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["agent_api_token_id", "created_at"], name: "idx_on_agent_api_token_id_created_at_df144da007"
+    t.index ["agent_api_token_id"], name: "index_agent_api_audit_logs_on_agent_api_token_id"
+    t.index ["resource_type", "resource_id"], name: "index_agent_api_audit_logs_on_resource_type_and_resource_id"
+  end
+
+  create_table "agent_api_idempotency_keys", force: :cascade do |t|
+    t.bigint "agent_api_token_id", null: false
+    t.string "key", null: false
+    t.string "request_hash", null: false
+    t.integer "response_status"
+    t.jsonb "response_body", default: {}, null: false
+    t.bigint "resource_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.datetime "expires_at", null: false
+    t.index ["agent_api_token_id", "key"], name: "index_agent_api_idempotency_keys_on_agent_api_token_id_and_key", unique: true
+    t.index ["agent_api_token_id"], name: "index_agent_api_idempotency_keys_on_agent_api_token_id"
+    t.index ["expires_at"], name: "index_agent_api_idempotency_keys_on_expires_at"
+  end
+
+  create_table "agent_api_tokens", force: :cascade do |t|
+    t.string "name", null: false
+    t.string "token_digest", null: false
+    t.jsonb "scopes", default: [], null: false
+    t.datetime "expires_at"
+    t.datetime "revoked_at"
+    t.datetime "last_used_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["name"], name: "index_agent_api_tokens_on_name", unique: true
+    t.index ["token_digest"], name: "index_agent_api_tokens_on_token_digest", unique: true
   end
 
   create_table "attachments", force: :cascade do |t|
@@ -568,6 +611,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_09_07_050000) do
 
   add_foreign_key "active_storage_attachments", "active_storage_blobs", column: "blob_id"
   add_foreign_key "active_storage_variant_records", "active_storage_blobs", column: "blob_id"
+  add_foreign_key "agent_api_audit_logs", "agent_api_tokens"
+  add_foreign_key "agent_api_idempotency_keys", "agent_api_tokens"
   add_foreign_key "attachments", "entries", on_delete: :cascade
   add_foreign_key "bill_statements", "accounts"
   add_foreign_key "budget_items", "categories", on_delete: :nullify
