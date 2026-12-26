@@ -305,19 +305,30 @@ class TransactionsController < ApplicationController
     is_refund = attrs[:is_refund] == "1" || attrs[:is_refund] == true
     abs_amount = amount.abs
 
-    # 改了「实际资金来源」时，把转出那条改挂到新账户，并同步两条转账的描述
+    # 改了「实际资金来源」时，把转出那条改挂到新账户；改了支出账户时，
+    # 支出和转入那条一起改挂到新账户。最后同步两条转账的描述。
     new_funding = params[:funding_account_id].presence && Account.find_by(id: params[:funding_account_id])
-    if new_funding
-      out = group.find { |e| e.transfer_id.present? && e.amount.negative? }
-      income = group.find { |e| e.transfer_id.present? && e.amount.positive? }
-      if out
-        out.account_id = new_funding.id
-        effective_note = note.presence || @entry.notes
-        desc = "自动补记资金来源 #{new_funding.name} -> #{income&.account&.name || '未知账户'}"
-        desc = "#{desc}（#{effective_note}）" if effective_note.present?
-        out.name = desc
-        income.name = desc if income
+    new_destination = attrs[:type].to_s.upcase != "TRANSFER" && attrs[:account_id].presence && Account.find_by(id: attrs[:account_id])
+    out = group.find { |e| e.transfer_id.present? && e.amount.negative? }
+    income = group.find { |e| e.transfer_id.present? && e.amount.positive? }
+
+    if new_funding && out
+      out.account_id = new_funding.id
+    end
+    if new_destination
+      group.each do |entry|
+        entry.account_id = new_destination.id if entry.transfer_id.blank?
       end
+      income.account_id = new_destination.id if income
+    end
+    if out && income && (new_funding || new_destination)
+      effective_note = note.presence || @entry.notes
+      from_name = new_funding ? new_funding.name : out.account.name
+      to_name = new_destination ? new_destination.name : income.account.name
+      desc = "自动补记资金来源 #{from_name} -> #{to_name}"
+      desc = "#{desc}（#{effective_note}）" if effective_note.present?
+      out.name = desc
+      income.name = desc
     end
 
     Entry.transaction do
