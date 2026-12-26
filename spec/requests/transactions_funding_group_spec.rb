@@ -68,6 +68,26 @@ RSpec.describe "Transactions funding group sync", type: :request do
       expect(g[:income].reload.date).to eq(new_date)
       expect(g[:out].reload.date).to eq(new_date)
     end
+
+    it "moves the expense and incoming transfer leg to a different destination account" do
+      create_funding_expense(amount: 500)
+      g = group
+      new_target = create(:account, name: "新目标账户")
+
+      patch "/transactions/#{g[:expense].id}", params: {
+        transaction: {
+          type: "EXPENSE", amount: 500, date: Date.current.to_s,
+          account_id: new_target.id, category_id: category.id, note: "午餐"
+        },
+        funding_account_id: funding.id
+      }
+
+      expect(g[:expense].reload.account_id).to eq(new_target.id)
+      expect(g[:income].reload.account_id).to eq(new_target.id)
+      expect(g[:out].reload.account_id).to eq(funding.id)
+      expect(g[:income].reload.name).to eq("自动补记资金来源 #{funding.name} -> #{new_target.name}（午餐）")
+      expect(g[:out].reload.name).to eq(g[:income].name)
+    end
   end
 
   context "when editing a transfer leg" do
@@ -85,6 +105,9 @@ RSpec.describe "Transactions funding group sync", type: :request do
       expect(g[:income].reload.amount.to_i).to eq(300)
       expect(g[:out].reload.amount.to_i).to eq(-300)
       expect(g[:expense].reload.amount.to_i).to eq(-300)
+      expect(g[:out].reload.account_id).to eq(funding.id)
+      expect(g[:income].reload.account_id).to eq(target.id)
+      expect(g[:expense].reload.account_id).to eq(target.id)
     end
   end
 
@@ -145,6 +168,15 @@ RSpec.describe "Transactions funding group edit form", type: :request do
     expect(response).to have_http_status(:ok)
     expect(response.body).to include('id="edit-funding-account-field"')
     expect(response.body).to include(funding.name)
+  end
+
+  it "uses an edit-specific id for the account hidden input" do
+    g = create_funding_expense
+
+    get "/transactions/#{g[:expense].id}/edit", headers: xhr
+
+    expect(response.body).to include('id="edit_transaction_account_id"')
+    expect(response.body).not_to include('id="transaction_account_id"')
   end
 
   it "renders the expense form even when editing a transfer leg" do
